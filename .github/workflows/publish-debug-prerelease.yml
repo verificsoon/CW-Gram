@@ -1,0 +1,74 @@
+name: Publish CW-Gram debug prerelease
+
+on:
+  push:
+    branches:
+      - cowin/publish-debug-prerelease
+    paths:
+      - .github/workflows/publish-debug-prerelease.yml
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: verificsoon/CW-Gram
+      TAG: v1.0.0-debug.5
+      TESTED_SHA: 44b9937da7a6c1d74dd9865fcfd1cb6b477c2d6e
+      SOURCE_RUN: '49881663856'
+      ARTIFACT_ID: '17038607993'
+    steps:
+      - name: Verify the successful build and artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN" --jq .conclusion)" = success
+          test "$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN" --jq .head_sha)" = "$TESTED_SHA"
+          test "$(gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" --jq .name)" = CW-Gram-Android-APK
+          test "$(gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" --jq .expired)" = false
+          test "$(gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" --jq .workflow_run.id)" = "$SOURCE_RUN"
+          if gh release view "$TAG" >/dev/null 2>&1 || gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Release or tag already exists; refusing to overwrite it."
+            exit 1
+          fi
+      - name: Download the exact APK from build 5
+        uses: actions/download-artifact@v4
+        with:
+          name: CW-Gram-Android-APK
+          run-id: 49881663856
+          repository: verificsoon/CW-Gram
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Validate and publish debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/app-debug.apk
+          unzip -tq dist/app-debug.apk
+          cp dist/app-debug.apk dist/CW-Gram-v1.0.0-debug.5.apk
+          (cd dist && sha256sum CW-Gram-v1.0.0-debug.5.apk > SHA256SUMS.txt)
+          cat > release-notes.md <<'NOTES'
+          ## COWIN Gram — Debug Preview 5
+
+          Тестовая сборка Android (debug), **pre-release**, не production-релиз.
+
+          - APK из успешной сборки [GitHub Actions №5](https://github.com/verificsoon/CW-Gram/actions/runs/49881663856).
+          - Исходный commit: 44b9937da7a6c1d74dd9865fcfd1cb6b477c2d6e.
+          - Синтаксические проверки и 8 из 8 unit-тестов пройдены.
+          - Изменения: проверки авторизации и сессий, приватность, WebSocket, адаптивный интерфейс.
+          - APK использует существующий сервер по HTTPS; Pull Request #1 ещё не слит, работа нового backend на production не проверена.
+          - На реальном Android данная сборка ещё не тестировалась. Не использовать для конфиденциальной переписки до проверки безопасности.
+
+          APK доступен в Assets; контрольная сумма SHA-256 в SHA256SUMS.txt.
+          NOTES
+          gh release create "$TAG" dist/CW-Gram-v1.0.0-debug.5.apk dist/SHA256SUMS.txt \
+            --target "$TESTED_SHA" --draft --prerelease \
+            --title "CW-Gram — Debug Preview 5" --notes-file release-notes.md
+          gh release edit "$TAG" --draft=false --prerelease=true
+          gh release view "$TAG" --json url,isPrerelease,isDraft,assets
