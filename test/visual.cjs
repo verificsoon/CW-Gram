@@ -17,7 +17,7 @@ const chats = [
  const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
  const dir=path.resolve(__dirname,'../visual-screens');fs.mkdirSync(dir,{recursive:true});
  for(const [label,width,height] of [['mobile',393,852],['desktop',1440,900],['compact',320,640]]){
-  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,reducedMotion:'reduce'});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   let requests=[];
   await page.route('http://cw.test/**',async route=>{
@@ -34,16 +34,18 @@ const chats = [
   // Only test transport is stubbed. Production code has no fixture data or login bypass.
   await page.routeWebSocket('ws://cw.test/**',()=>{});
   await page.goto('http://cw.test/');
-  await page.screenshot({path:path.join(dir,label+'-auth.png')});
-  await page.click('#tab-reg'); await page.screenshot({path:path.join(dir,label+'-register.png')}); assert.equal(await page.locator('#auth-heading').textContent(),'Создать аккаунт');
+  await page.screenshot({animations:'disabled',path:path.join(dir,label+'-auth.png')});
+  await page.click('#tab-reg'); await page.screenshot({animations:'disabled',path:path.join(dir,label+'-register.png')}); assert.equal(await page.locator('#auth-heading').textContent(),'Создать аккаунт');
   await page.click('#tab-login');
   await page.fill('#l-phone','+70000000000');await page.fill('#l-pass','test-only');await page.fill('#l-cloud','test-only');await page.click('#btn-login');
   await page.waitForSelector('#chats-list .c-row');
-  await page.screenshot({path:path.join(dir,label+'-list.png')});
+  await page.screenshot({animations:'disabled',path:path.join(dir,label+'-list.png')});
   assert.ok(await page.locator('#chats-list .c-row').count() === 4);
   await page.click('[data-chat-id="test-dm"]'); await page.waitForSelector('#chat-room:not(.hidden)');
+  await page.waitForFunction(()=>getComputedStyle(document.getElementById('chat-room')).opacity==='1');
   assert.equal(await page.locator('.msg-day').first().textContent(),'Сегодня');
-  await page.screenshot({path:path.join(dir,label+'-chat.png')});
+  assert.equal(await page.evaluate(()=>{const r=document.getElementById('chat-room').getBoundingClientRect();return r.width>0 && r.height>0 && r.right<=innerWidth+1;}),true);
+  await page.screenshot({animations:'disabled',path:path.join(dir,label+'-chat.png')});
   await page.fill('#m-inp','Черновик для Веры');
   await page.click('#chat-room .room-left .t-btn');await page.click('[data-chat-id="test-group"]');
   assert.equal(await page.locator('#m-inp').inputValue(),'');
@@ -53,10 +55,10 @@ const chats = [
   assert.equal(await page.locator('#m-inp').inputValue(),'');
   assert.ok(requests.some(p=>p.endsWith('/messages')));
   await page.click('#chat-room .room-left .t-btn');
-  await page.click('#nav-profile'); await page.screenshot({path:path.join(dir,label+'-profile.png')});
-  await page.click('#nav-settings'); await page.screenshot({path:path.join(dir,label+'-settings.png')});
+  await page.click('#nav-profile'); await page.screenshot({animations:'disabled',path:path.join(dir,label+'-profile.png')});
+  await page.click('#nav-settings'); await page.screenshot({animations:'disabled',path:path.join(dir,label+'-settings.png')});
   await page.evaluate(()=>{currentUser.settings.theme='light';applySettings();});
-  await page.screenshot({path:path.join(dir,label+'-light.png')});
+  await page.screenshot({animations:'disabled',path:path.join(dir,label+'-light.png')});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
   assert.deepEqual(errors,[]);
   console.log(label+': auth tabs, login API, list, chat, date label, drafts, send API, settings, light, no page errors');

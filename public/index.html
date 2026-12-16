@@ -88,7 +88,7 @@
         </div>
 
         <div class="chat-list-title"><h2>Чаты</h2><button class="text-action" onclick="openNewChatModal()" aria-label="Создать чат"><svg class="cw-ico" aria-hidden="true"><use href="#cw-i-new"></use></svg><span>Создать</span></button></div>
-        <div id="chats-list" role="list"></div>
+        <div id="chats-list" role="group" aria-label="Список чатов"></div>
 
         <div class="fabs">
           <button class="fab-sm" onclick="openCreateStoryModal()" aria-label="Новая история" title="История"><svg class="cw-ico" aria-hidden="true"><use href="#cw-i-camera"></use></svg></button>
@@ -163,6 +163,7 @@
       <section id="view-profile" class="scroll hidden">
         <div class="topbar">
           <button class="t-btn" onclick="openQrModal()" aria-label="QR профиля"><svg class="cw-ico" aria-hidden="true"><use href="#cw-i-qr"></use></svg></button>
+          <span class="page-h">Профиль</span>
           <button class="t-btn" onclick="openEditProfile()" aria-label="Изменить профиль"><svg class="cw-ico" aria-hidden="true"><use href="#cw-i-edit"></use></svg></button>
         </div>
         <div id="profile-hero" class="p-hero"></div>
