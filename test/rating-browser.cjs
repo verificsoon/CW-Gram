@@ -94,7 +94,7 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
   } finally {
     socket?.terminate();
     if(chrome.exitCode===null) { chrome.kill(); await new Promise(resolve=>chrome.once('exit',resolve)); }
-    rmSync(dir,{recursive:true,force:true,maxRetries:8,retryDelay:200});
+    try { rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:150}); } catch (e) { if (!['ENOTEMPTY','EBUSY'].includes(e.code)) throw e; console.warn('Chrome temporary profile still closing; CI runner will remove it:',e.code); }
   }
 }
 module.exports = { checkRatingBrowser };
