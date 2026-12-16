@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { ratingOf, parseRating, addRating, pointsForLevel, MAX_POINTS, maxLevel } = require('./rating');
 const { parseCwNumber } = require('./phone');
+const market = require('./market');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -224,12 +225,12 @@ async function initDB() {
   }
 }
 
-function saveDB() {
+function saveDB(strict = false) {
   if (!db) return saveQueue;
 
   const snapshot = JSON.stringify(db);
 
-  saveQueue = saveQueue
+  const pending = saveQueue
     .then(() => pool.query(
       `INSERT INTO cwgram_state (id, payload, updated_at)
        VALUES (1, $1::jsonb, NOW())
@@ -237,12 +238,9 @@ function saveDB() {
        SET payload = EXCLUDED.payload,
            updated_at = NOW()`,
       [snapshot]
-    ))
-    .catch(err => {
-      console.error('Ошибка сохранения Neon:', err.message);
-    });
-
-  return saveQueue;
+    ));
+  saveQueue = pending.catch(err => console.error('Ошибка сохранения Neon:', err.message));
+  return strict ? pending : saveQueue;
 }
 
 // ==================== СЕРВЕР И WEBSOCKET ====================
@@ -250,6 +248,11 @@ const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => {
   res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.11' });
+});
+app.get('/api/market/inventory', (_req,res) => {
+  res.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});
+  if(!db)return res.status(503).json({error:'Сервер запускается'});
+  res.json({version:1,items:market.inventory(db.users)});
 });
 app.use(express.json({ limit: '16mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -369,7 +372,7 @@ function canSeePrivacy(target, viewerId, field) {
 function sanitizeSelf(u) {
   return {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName,
-    username: u.username, bio: u.bio, birthday: u.birthday, address: u.address,
+    username: u.username, marketPurchases: market.publicPurchases(u), bio: u.bio, birthday: u.birthday, address: u.address,
     avatar: u.avatar, color: u.color, isAdmin: u.role === 'admin',
     verified: u.verified, premium: u.premium, supporter:!!u.supporter, stars: u.stars, ton: u.ton, grm:u.grm||0, banner:u.banner||null, winterHat:!!u.winterHat, profileChannelId:u.profileChannelId||null, rating: ratingOf(u),
     starHistory: u.starHistory || [], contacts: u.contacts || [], blocked: u.blocked || [],
@@ -386,6 +389,7 @@ function sanitizePublicUser(u, viewerId) {
     firstName: u.firstName,
     lastName: u.lastName,
     username: u.username,
+    marketPurchases: market.publicPurchases(u,canSeePrivacy(u,viewerId,'phone')),
     bio: u.bio,
     avatar: u.avatar,
     color: u.color,
@@ -411,16 +415,11 @@ app.post('/api/auth/register', (req, res) => {
   if (!firstName?.trim() || !password || !cloudPassword) {
     return res.status(400).json({ error: 'Заполните номер, имя, пароль и облачный пароль' });
   }
-  if (Object.values(db.users).some(u => u.normPhone === norm)) {
-    return res.status(409).json({ error: 'Этот номер уже зарегистрирован' });
-  }
-  let cleanUser = String(username || '').trim();
-  if (cleanUser) {
-    if (!cleanUser.startsWith('@')) cleanUser = '@' + cleanUser;
-    if (Object.values(db.users).some(u => u.username.toLowerCase() === cleanUser.toLowerCase())) {
-      return res.status(409).json({ error: 'Это имя пользователя уже занято' });
-    }
-  }
+  const phoneError = market.phoneError(db.users,cw);
+  if(phoneError)return res.status(409).json({error:phoneError});
+  const usernameError = market.usernameError(db.users,username);
+  if(usernameError)return res.status(409).json({error:usernameError});
+  const cleanUser = market.usernameKey(username) ? '@'+String(username).trim().replace(/^@/,'') : '';
 
   const p = hashSecret(password);
   const c = hashSecret(cloudPassword);
@@ -514,16 +513,13 @@ app.post('/api/upload', requireAuth, (req, res) => {
 app.patch('/api/profile', requireAuth, (req, res) => {
   const u = req.user;
   const { firstName, lastName, username, bio, birthday, address, avatar } = req.body;
+  if (username !== undefined) {
+    const error=market.usernameError(db.users,username,u);
+    if(error)return res.status(409).json({error});
+    u.username=market.usernameKey(username)?'@'+username.trim().replace(/^@/,''):'';
+  }
   if (firstName !== undefined && firstName.trim()) u.firstName = firstName.trim();
   if (lastName !== undefined) u.lastName = lastName.trim();
-  if (username !== undefined) {
-    let un = username.trim();
-    if (un && !un.startsWith('@')) un = '@' + un;
-    if (un && Object.values(db.users).some(x => x.id !== u.id && x.username.toLowerCase() === un.toLowerCase())) {
-      return res.status(409).json({ error: 'Юзернейм занят' });
-    }
-    u.username = un;
-  }
   if (bio !== undefined) u.bio = bio.trim();
   if (birthday !== undefined) u.birthday = birthday.trim();
   if (address !== undefined) u.address = address.trim();
@@ -554,7 +550,8 @@ app.patch('/api/profile/security', requireAuth, (req, res) => {
   if (newPhone !== undefined) {
     nextPhone = parseCwNumber(newPhone);
     if (!nextPhone) return res.status(400).json({ error: 'Номер должен иметь формат +888 12-345' });
-    if (Object.values(db.users).some(x => x.id !== u.id && x.normPhone === nextPhone.norm)) return res.status(409).json({ error: 'Этот номер уже занят' });
+    const error=market.phoneError(db.users,nextPhone,u);
+    if(error)return res.status(409).json({error});
   }
   if (newPassword) {
     const p = hashSecret(newPassword);
@@ -612,7 +609,7 @@ app.post('/api/contacts', requireAuth, (req, res) => {
   const q = String(query || '').trim();
   const norm = normPhone(q);
   const found = Object.values(db.users).find(u =>
-    u.id !== req.user.id && (u.id === q || (norm && u.normPhone === norm) || (u.username && u.username.toLowerCase() === (q.startsWith('@') ? q : '@' + q).toLowerCase()))
+    u.id !== req.user.id && (u.id === q || (norm && u.normPhone === norm) || (market.usernameKey(q) && (market.usernameKey(u.username) === market.usernameKey(q) || market.ownedIds(u).some(p=>p.type==='username'&&p.value===market.usernameKey(q)))))
   );
   if (!found) return res.status(404).json({ error: 'Пользователь не найден в CW-Gram' });
   if (!req.user.contacts.includes(found.id)) req.user.contacts.push(found.id);
@@ -645,7 +642,7 @@ app.get('/api/search', requireAuth, (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   if (!q) return res.json({ users: [], chats: [], messages: [] });
   const users = Object.values(db.users)
-    .filter(u => u.id !== req.user.id && !u.banned && (`${u.firstName} ${u.lastName} ${u.username}`).toLowerCase().includes(q))
+    .filter(u => u.id !== req.user.id && !u.banned && (`${u.firstName} ${u.lastName} ${u.username} ${market.ownedIds(u).filter(p=>p.type==='username').map(p=>'@'+p.value).join(' ')}`).toLowerCase().includes(q))
     .slice(0, 15)
     .map(u => sanitizePublicUser(u, req.user.id));
 
@@ -1109,7 +1106,21 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName, username: u.username,
     stars: u.stars, ton: u.ton, grm:u.grm||0, supporter:!!u.supporter, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role, rating: ratingOf(u)
   }));
-  res.json({ users, maxLevel, maxPoints:MAX_POINTS, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
+  res.json({ users, market:market.inventory(db.users), maxLevel, maxPoints:MAX_POINTS, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
+});
+
+app.post('/api/admin/market/grant',requireAuth,requireAdmin,async(req,res)=>{
+  const {targetUserId,productId,paid}=req.body;
+  if(paid!==true)return res.status(400).json({error:'Подтвердите получение оплаты'});
+  const target=Object.hasOwn(db.users,targetUserId)?db.users[targetUserId]:null;
+  if(!target||target.banned)return res.status(404).json({error:'Активный пользователь не найден'});
+  const result=market.grant(db.users,target,productId);
+  if(result.error)return res.status(409).json(result);
+  db.adminAudit.unshift({id:uid(),adminId:req.user.id,action:'marketSale',targetUserId:target.id,details:'CW Market: '+productId+' · '+result.purchase.price+' ₽ · '+target.firstName,createdAt:Date.now()});
+  try {await saveDB(true);}
+  catch {return res.status(503).json({error:'Сохранение не подтверждено. Проверьте состояние товара перед повторной выдачей.'});}
+  pushToUser(target.id,'user:update',sanitizeSelf(target));
+  res.json({ok:true,target:sanitizeSelf(target),purchase:result.purchase});
 });
 
 app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
