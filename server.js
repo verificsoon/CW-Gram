@@ -247,7 +247,7 @@ function saveDB(strict = false) {
 const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.11' });
+  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-market.1' });
 });
 app.get('/api/market/inventory', (_req,res) => {
   res.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});
@@ -1110,11 +1110,11 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
 });
 
 app.post('/api/admin/market/grant',requireAuth,requireAdmin,async(req,res)=>{
-  const {targetUserId,productId,paid}=req.body;
+  const {targetUserId,productId,paid,customPrice}=req.body;
   if(paid!==true)return res.status(400).json({error:'Подтвердите получение оплаты'});
   const target=Object.hasOwn(db.users,targetUserId)?db.users[targetUserId]:null;
   if(!target||target.banned)return res.status(404).json({error:'Активный пользователь не найден'});
-  const result=market.grant(db.users,target,productId);
+  const result=market.grant(db.users,target,productId,customPrice);
   if(result.error)return res.status(409).json(result);
   db.adminAudit.unshift({id:uid(),adminId:req.user.id,action:'marketSale',targetUserId:target.id,details:'CW Market: '+productId+' · '+result.purchase.price+' ₽ · '+target.firstName,createdAt:Date.now()});
   try {await saveDB(true);}
