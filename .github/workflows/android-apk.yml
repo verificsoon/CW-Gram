@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -52,3 +55,17 @@ jobs:
           name: CW-Gram-Android-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish debug APK release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v1.0.0-debug.9
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; leaving its assets untouched."
+            exit 0
+          fi
+          cp android/app/build/outputs/apk/debug/app-debug.apk CW-Gram-v1.0.0-debug.9.apk
+          sha256sum CW-Gram-v1.0.0-debug.9.apk > SHA256SUMS.txt
+          gh release create "$tag" CW-Gram-v1.0.0-debug.9.apk SHA256SUMS.txt --target "${{ github.sha }}" --title 'CW-Gram — Debug Preview 9' --prerelease --notes 'Тестовая Android-сборка. Рейтинг и интерфейс требуют развёртывания обновлённого сервера CW-Gram; это не финальный production-релиз.'

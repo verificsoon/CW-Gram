@@ -1,29 +1,18 @@
 name: COWIN rollout verification
 on:
   push:
-    branches: [cowin/deploy-ui-preview]
+    branches: [cowin/deploy-ui-preview, main]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   integration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: cwgram_test
-          POSTGRES_PASSWORD: local_ci_only
-          POSTGRES_DB: cwgram_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U cwgram_test -d cwgram_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     env:
       DATABASE_URL: postgresql://cwgram_test:local_ci_only@127.0.0.1:5432/cwgram_test?sslmode=disable
+      CW_BROWSER_TEST: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,4 +21,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check server.js && node --check public/app.js
+      - run: node --test test/rating.test.cjs
+      - name: Start isolated PostgreSQL
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE cwgram_test LOGIN PASSWORD 'local_ci_only';"
+          sudo -u postgres createdb -O cwgram_test cwgram_test
       - run: node test/production-ui-smoke.cjs

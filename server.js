@@ -4,6 +4,7 @@ const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { ratingOf, parseRating, addRating, pointsForLevel } = require('./rating');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -227,7 +228,7 @@ function saveDB() {
 const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.8' });
+  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.9' });
 });
 app.use(express.json({ limit: '16mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -250,6 +251,15 @@ function pushToChat(chat, event, payload, excludeUserId = null) {
   for (const memberId of chat.members) {
     if (memberId !== excludeUserId) pushToUser(memberId, event, payload);
   }
+}
+
+function notifyRating(user) {
+  const payload = { userId: user.id, rating: ratingOf(user) };
+  const viewers = new Set([user.id]);
+  for (const id of user.contacts || []) viewers.add(id);
+  for (const viewer of Object.values(db.users)) if ((viewer.contacts || []).includes(user.id)) viewers.add(viewer.id);
+  for (const chat of Object.values(db.chats)) if (chat.type === 'dm' && chat.members.includes(user.id)) for (const id of chat.members) viewers.add(id);
+  for (const id of viewers) pushToUser(id, 'rating:update', payload);
 }
 
 wss.on('connection', (ws, req) => {
@@ -338,7 +348,7 @@ function sanitizeSelf(u) {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName,
     username: u.username, bio: u.bio, birthday: u.birthday, address: u.address,
     avatar: u.avatar, color: u.color, isAdmin: u.role === 'admin',
-    verified: u.verified, premium: u.premium, stars: u.stars, ton: u.ton,
+    verified: u.verified, premium: u.premium, stars: u.stars, ton: u.ton, rating: ratingOf(u),
     starHistory: u.starHistory || [], contacts: u.contacts || [], blocked: u.blocked || [],
     privacy: u.privacy, settings: u.settings, online: u.online, lastSeen: u.lastSeen
   };
@@ -358,6 +368,7 @@ function sanitizePublicUser(u, viewerId) {
     color: u.color,
     verified: u.verified,
     premium: u.premium,
+    rating: ratingOf(u),
     phone: canSeePrivacy(u, viewerId, 'phone') ? u.phone : null,
     birthday: canSeePrivacy(u, viewerId, 'birthday') ? u.birthday : null,
     address: u.address,
@@ -822,11 +833,14 @@ app.get('/api/catalog', requireAuth, (req, res) => {
 
 app.post('/api/gifts/buy', requireAuth, (req, res) => {
   const { kind, idOrSlug, targetChatId = null } = req.body;
+  if (!['regular', 'nft'].includes(kind)) return res.status(400).json({ error: 'Неизвестный вид подарка' });
+  if (targetChatId && (!db.chats[targetChatId]?.members.includes(req.user.id) || db.chats[targetChatId].type !== 'dm')) return res.status(400).json({ error: 'Выберите личный чат' });
   const tpl = kind === 'nft' ? NFT_GIFTS.find(x => x.slug === idOrSlug) : REGULAR_GIFTS.find(x => x.id === idOrSlug);
   if (!tpl) return res.status(404).json({ error: 'Подарок не найден' });
   if (req.user.stars < tpl.stars) return res.status(400).json({ error: 'Недостаточно звёзд ★' });
 
   req.user.stars -= tpl.stars;
+  addRating(req.user, tpl.stars);
   req.user.starHistory.unshift({ title: `Покупка: ${tpl.name}`, amount: `-${tpl.stars} ★`, at: Date.now() });
 
   const gift = {
@@ -847,12 +861,14 @@ app.post('/api/gifts/buy', requireAuth, (req, res) => {
     const msg = { id: uid(), senderId: req.user.id, type: 'gift', text: '', giftSnapshot: gift, reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
     chat.messages.push(msg);
     saveDB();
+    notifyRating(req.user);
     pushToChat(chat, 'message:new', { chatId: chat.id, message: msg });
     return res.json({ stars: req.user.stars, gift, message: msg });
   }
 
   db.gifts[gift.uid] = gift;
   saveDB();
+  notifyRating(req.user);
   res.json({ stars: req.user.stars, gift });
 });
 
@@ -867,8 +883,12 @@ app.post('/api/gifts/:uid/pin', requireAuth, (req, res) => {
 app.post('/api/gifts/:uid/sale', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || g.ownerId !== req.user.id) return res.status(403).json({ error: 'Не ваш подарок' });
+  if (!g.forSale) {
+    const price = parseRating(req.body.price);
+    if (price === null || price <= 0) return res.status(400).json({ error: 'Введите целую положительную цену' });
+    g.salePrice = price;
+  }
   g.forSale = !g.forSale;
-  if (g.forSale && req.body.price > 0) g.salePrice = parseInt(req.body.price, 10);
   saveDB();
   res.json({ gift: g });
 });
@@ -876,9 +896,12 @@ app.post('/api/gifts/:uid/sale', requireAuth, (req, res) => {
 app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || !g.forSale || g.ownerId === req.user.id) return res.status(400).json({ error: 'Лот недоступен' });
+  if (!Number.isSafeInteger(g.salePrice) || g.salePrice <= 0) return res.status(400).json({ error: 'Некорректная цена лота' });
+  if (req.body?.expectedPrice !== undefined && req.body.expectedPrice !== g.salePrice) return res.status(409).json({ error: 'Цена изменилась. Выберите лот заново' });
   if (req.user.stars < g.salePrice) return res.status(400).json({ error: 'Недостаточно звёзд ★' });
   const seller = db.users[g.ownerId];
   req.user.stars -= g.salePrice;
+  addRating(req.user, g.salePrice);
   req.user.starHistory.unshift({ title: `Покупка с маркета: ${g.name}`, amount: `-${g.salePrice} ★`, at: Date.now() });
   if (seller) {
     seller.stars += g.salePrice;
@@ -886,6 +909,7 @@ app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
   }
   g.ownerId = req.user.id; g.forSale = false; g.pinned = false;
   saveDB();
+  notifyRating(req.user);
   res.json({ gift: g, stars: req.user.stars });
 });
 
@@ -918,17 +942,24 @@ app.post('/api/calls', requireAuth, (req, res) => {
 app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
   const users = Object.values(db.users).map(u => ({
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName, username: u.username,
-    stars: u.stars, ton: u.ton, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role
+    stars: u.stars, ton: u.ton, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role, rating: ratingOf(u)
   }));
   res.json({ users, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
 });
 
 app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   const { targetUserId, action, amount, giftKind, giftKey, giftNum } = req.body;
-  const target = db.users[targetUserId];
+  const target = Object.hasOwn(db.users, targetUserId) ? db.users[targetUserId] : null;
   if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
 
-  if (action === 'stars') {
+  let auditDetails = `${action} -> ${target.firstName}`;
+  if (action === 'rating' || action === 'ratingLevel') {
+    const points = action === 'ratingLevel' ? pointsForLevel(amount) : parseRating(amount);
+    if (points === null) return res.status(400).json({ error: 'Некорректный рейтинг или уровень' });
+    const previous = ratingOf(target).points;
+    target.ratingPoints = points;
+    auditDetails = `Рейтинг: ${previous} → ${points} (${target.firstName})`;
+  } else if (action === 'stars') {
     const amt = parseInt(amount, 10) || 0;
     target.stars += amt;
     target.starHistory.unshift({ title: 'Начисление системой', amount: `+${amt} ★`, at: Date.now() });
@@ -951,11 +982,12 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
       pinned: false, forSale: false, salePrice: tpl.stars, createdAt: Date.now()
     };
     db.gifts[g.uid] = g;
-  }
+  } else return res.status(400).json({ error: 'Неизвестное действие' });
 
-  db.adminAudit.unshift({ id: uid(), adminId: req.user.id, action, targetUserId: target.id, details: `${action} -> ${target.firstName}`, createdAt: Date.now() });
+  db.adminAudit.unshift({ id: uid(), adminId: req.user.id, action, targetUserId: target.id, details: auditDetails, createdAt: Date.now() });
   saveDB();
   pushToUser(target.id, 'user:update', sanitizeSelf(target));
+  if (action === 'rating' || action === 'ratingLevel') notifyRating(target);
   res.json({ ok: true, target: sanitizeSelf(target) });
 });
 
@@ -983,3 +1015,4 @@ initDB()
     console.error('Ошибка запуска CW-Gram:', err);
     process.exit(1);
   });
+
