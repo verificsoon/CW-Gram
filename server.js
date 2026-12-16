@@ -4,7 +4,7 @@ const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { ratingOf, parseRating, addRating } = require('./rating');
+const { ratingOf, parseRating, addRating, pointsForLevel } = require('./rating');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -228,7 +228,7 @@ function saveDB() {
 const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.8' });
+  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.9' });
 });
 app.use(express.json({ limit: '16mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -251,6 +251,15 @@ function pushToChat(chat, event, payload, excludeUserId = null) {
   for (const memberId of chat.members) {
     if (memberId !== excludeUserId) pushToUser(memberId, event, payload);
   }
+}
+
+function notifyRating(user) {
+  const payload = { userId: user.id, rating: ratingOf(user) };
+  const viewers = new Set([user.id]);
+  for (const id of user.contacts || []) viewers.add(id);
+  for (const viewer of Object.values(db.users)) if ((viewer.contacts || []).includes(user.id)) viewers.add(viewer.id);
+  for (const chat of Object.values(db.chats)) if (chat.type === 'dm' && chat.members.includes(user.id)) for (const id of chat.members) viewers.add(id);
+  for (const id of viewers) pushToUser(id, 'rating:update', payload);
 }
 
 wss.on('connection', (ws, req) => {
@@ -852,12 +861,14 @@ app.post('/api/gifts/buy', requireAuth, (req, res) => {
     const msg = { id: uid(), senderId: req.user.id, type: 'gift', text: '', giftSnapshot: gift, reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
     chat.messages.push(msg);
     saveDB();
+    notifyRating(req.user);
     pushToChat(chat, 'message:new', { chatId: chat.id, message: msg });
     return res.json({ stars: req.user.stars, gift, message: msg });
   }
 
   db.gifts[gift.uid] = gift;
   saveDB();
+  notifyRating(req.user);
   res.json({ stars: req.user.stars, gift });
 });
 
@@ -874,7 +885,7 @@ app.post('/api/gifts/:uid/sale', requireAuth, (req, res) => {
   if (!g || g.ownerId !== req.user.id) return res.status(403).json({ error: 'Не ваш подарок' });
   if (!g.forSale) {
     const price = parseRating(req.body.price);
-    if (price === null || price === 0) return res.status(400).json({ error: 'Введите целую положительную цену' });
+    if (price === null || price <= 0) return res.status(400).json({ error: 'Введите целую положительную цену' });
     g.salePrice = price;
   }
   g.forSale = !g.forSale;
@@ -898,6 +909,7 @@ app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
   }
   g.ownerId = req.user.id; g.forSale = false; g.pinned = false;
   saveDB();
+  notifyRating(req.user);
   res.json({ gift: g, stars: req.user.stars });
 });
 
@@ -941,9 +953,9 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
 
   let auditDetails = `${action} -> ${target.firstName}`;
-  if (action === 'rating') {
-    const points = parseRating(amount);
-    if (points === null) return res.status(400).json({ error: 'Рейтинг: целое число от 0 до 1 000 000 000' });
+  if (action === 'rating' || action === 'ratingLevel') {
+    const points = action === 'ratingLevel' ? pointsForLevel(amount) : parseRating(amount);
+    if (points === null) return res.status(400).json({ error: 'Некорректный рейтинг или уровень' });
     const previous = ratingOf(target).points;
     target.ratingPoints = points;
     auditDetails = `Рейтинг: ${previous} → ${points} (${target.firstName})`;
@@ -975,6 +987,7 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   db.adminAudit.unshift({ id: uid(), adminId: req.user.id, action, targetUserId: target.id, details: auditDetails, createdAt: Date.now() });
   saveDB();
   pushToUser(target.id, 'user:update', sanitizeSelf(target));
+  if (action === 'rating' || action === 'ratingLevel') notifyRating(target);
   res.json({ ok: true, target: sanitizeSelf(target) });
 });
 

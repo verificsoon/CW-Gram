@@ -33,8 +33,8 @@ async function api(method, path, body, token, status=200) {
 (async()=>{
   try {
     await start();
-    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.8');
-    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.8/);
+    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.9');
+    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.9/);
     for(const file of ['/styles.css','/app.js']) assert.equal((await fetch(base+file)).status,200);
     await api('GET','/api/chats',null,null,401);
     const creds = n => ({phone:'+1555000000'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
@@ -57,8 +57,17 @@ async function api(method, path, body, token, status=200) {
     await api('POST','/api/gifts/buy',{kind:'regular',idOrSlug:'heart'},alice.token);
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
     const {chat}=await api('POST','/api/chats/dm',{peerId:bob.user.id},login.token);
+    assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).peer.rating.points,1515);
     socket=new WebSocket('ws://127.0.0.1:'+port+'?token='+bob.token);
     await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
+    const updatedRating = new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('WebSocket rating timeout')),5000);
+      socket.on('message', raw => {const e=JSON.parse(raw); if(e.event==='rating:update'){clearTimeout(timer);resolve(e.payload);}});
+    });
+    const directGrant=await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'ratingLevel',amount:3},owner.token);
+    assert.equal(directGrant.target.rating.level,3);
+    assert.equal((await updatedRating).rating.points,1500);
+    await api('POST','/api/gifts/buy',{kind:'regular',idOrSlug:'heart'},alice.token);
     const received = new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(new Error('WebSocket message timeout')),5000);
       socket.on('message', raw => {const e=JSON.parse(raw); if(e.event==='message:new'){clearTimeout(timer);resolve(e.payload);}});
@@ -77,6 +86,7 @@ async function api(method, path, body, token, status=200) {
     socket.close(); await stop(); await start();
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
+    if (process.env.CW_BROWSER_TEST === '1') await require('./rating-browser.cjs').checkRatingBrowser(base,bob.token,alice.user.id,owner.token);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
   } finally { if(socket) socket.terminate(); await stop(); await pool.end(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

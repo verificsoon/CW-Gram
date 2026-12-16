@@ -537,3 +537,36 @@ body.light { --bg:#edf5f5; --card:#fff; --card2:#e1eeee; --cyan:#176b69; --cyan-
 .g-card { border:1px solid #ffffff20; }
 @media(max-width:370px) { .shop-grid { gap:6px; } .shop-card { min-height:130px; } .shop-name { font-size:11px; } #brand-rating .rating-badge { min-width:23px; height:23px; } }
 
+/* Profile reputation: a CW crest beside the display name, independent of verification. */
+.rating-badge { --badge-fill:#406275; --badge-number:#f5fbff; position:relative; isolation:isolate; width:28px; min-width:28px; height:29px; padding:0; border:0; border-radius:0; background:transparent; color:var(--badge-number); line-height:1; font-size:14px; flex:none; }
+.rating-badge::before { content:""; position:absolute; inset:2px; z-index:-1; background:var(--badge-fill); clip-path:polygon(13% 8%,87% 8%,96% 28%,82% 72%,50% 97%,18% 72%,4% 28%); }
+.rating-badge > span { padding-bottom:3px; }
+.rating-positive { --badge-fill:#65c9df; --badge-number:#0c3544; }
+.rating-high { --badge-fill:#a9e3ac; --badge-number:#183f30; }
+.rating-negative { --badge-fill:#ef9c9b; --badge-number:#62282b; }
+.rating-neutral { --badge-fill:#8197a7; --badge-number:#112b36; }
+.small-rating { width:21px; min-width:21px; height:22px; font-size:10px; }
+.rating-medal { width:88px; height:88px; background:var(--bg); border:1px solid var(--line); box-shadow:none; border-radius:26px; }
+.rating-medal .rating-badge { width:74px; height:75px; font-size:34px; }
+.rating-medal .rating-badge > span { padding-bottom:8px; }
+.rating-explainer { background:var(--bg); border:1px solid var(--line); border-radius:15px; padding:14px; text-align:left; }
+.rating-explainer p { margin-top:8px; color:var(--muted); }
+.profile-display-name { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:5px; font-size:23px; font-weight:740; overflow-wrap:anywhere; }
+.profile-presence { color:var(--muted); font-size:13px; margin-top:5px; }
+.profile-balance { display:inline-flex; gap:6px; align-items:center; background:var(--bg); color:var(--cyan); border:1px solid var(--line); border-radius:20px; font-size:12px; padding:7px 13px; margin-top:15px; font-weight:650; }
+.profile-balance span { color:var(--muted); }
+.p-hero { background:radial-gradient(ellipse at 50% 0%,#3b829a47,transparent 74%),linear-gradient(140deg,var(--card2),var(--card)); }
+.orbit-ava { width:104px; height:104px; }
+.r-title { display:flex; align-items:center; gap:4px; min-width:0; }
+.room-name-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.r-title .rating-badge { width:23px; min-width:23px; height:24px; font-size:11px; }
+.admin-rating h4 { font-size:16px; }
+.admin-rating select.tf { color:var(--text); background:var(--card); }
+@media(max-width:899px) {
+  .p-hero { margin:0 12px 10px; padding:23px 14px 20px; border-radius:22px; }
+  .p-actions { gap:7px; padding:0 12px 13px; }
+  #view-chats .topbar { background:var(--card); }
+  .c-row { min-height:72px; }
+  .nav-i.active { border-radius:15px; }
+}
+

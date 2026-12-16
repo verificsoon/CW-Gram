@@ -1,0 +1,76 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const WebSocket = require('ws');
+
+async function checkRatingBrowser(base, token, aliceId, ownerToken) {
+  const dir = mkdtempSync(join(tmpdir(), 'cw-rating-browser-'));
+  const chrome = spawn(process.env.CHROME_BIN || 'google-chrome', [
+    '--headless', '--no-sandbox', '--disable-dev-shm-usage',
+    '--remote-debugging-port=0', '--user-data-dir='+dir, '--window-size=393,852', 'about:blank'
+  ], { stdio:'ignore' });
+  let socket;
+  try {
+    let port;
+    for (let i=0;i<100;i++) {
+      try { port=readFileSync(join(dir,'DevToolsActivePort'),'utf8').split('\n')[0]; break; } catch {}
+      if (chrome.exitCode !== null) throw new Error('Chrome exited');
+      await delay(100);
+    }
+    assert.ok(port,'Chrome debugging port available');
+    const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+    socket=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
+    await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
+    let seq=0;
+    const pending=new Map();
+    socket.on('message', raw=>{
+      const m=JSON.parse(raw);
+      if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+    });
+    const send=(method,params={})=>new Promise((resolve,reject)=>{
+      const id=++seq, timer=setTimeout(()=>{pending.delete(id);reject(new Error(method+' timeout'));},10000);
+      pending.set(id,m=>{clearTimeout(timer);m.error?reject(new Error(m.error.message)):resolve(m.result);});
+      socket.send(JSON.stringify({id,method,params}));
+    });
+    const evaluate=async expression=>{
+      const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+      if(result.exceptionDetails) throw new Error(result.exceptionDetails.text+' '+(result.exceptionDetails.exception?.description||''));
+      return result.result.value;
+    };
+    const until=async expression=>{
+      for(let i=0;i<100;i++) {
+        try { const result=await evaluate(expression); if(result) return result; } catch {}
+        await delay(150);
+      }
+      throw new Error('UI not ready: '+expression);
+    };
+    await send('Page.enable');
+    await send('Page.navigate',{url:base});
+    await until("location.origin === "+JSON.stringify(base)+" && document.readyState === 'complete'");
+    await evaluate("localStorage.setItem('cw_token',"+JSON.stringify(token)+")");
+    await send('Page.reload');
+    await until("typeof currentUser !== 'undefined' && currentUser && document.querySelector('#brand-rating .rating-badge')?.textContent === '0'");
+    await evaluate("switchTab('profile')");
+    assert.equal(await evaluate("document.querySelector('#profile-hero .rating-badge').textContent"),'0');
+    await evaluate('openPeerProfile('+JSON.stringify(aliceId)+')');
+    assert.equal(await until("document.querySelector('#peer-profile-body .profile-display-name .rating-badge')?.textContent"),'3');
+    await evaluate("document.querySelector('#peer-profile-body .rating-badge').click()");
+    assert.equal(await evaluate("document.querySelector('.rating-detail h3').textContent"),'Уровень 3');
+    await evaluate("localStorage.setItem('cw_token',"+JSON.stringify(ownerToken)+")");
+    await send('Page.reload');
+    await until("typeof currentUser !== 'undefined' && currentUser?.isAdmin && document.querySelector('#brand-rating .rating-badge')");
+    await evaluate("openAdminPanel()");
+    await until("document.getElementById('adm-rating-level')");
+    await evaluate("document.getElementById('au').value="+JSON.stringify(aliceId)+";syncAdminRating()");
+    assert.equal(await evaluate("document.getElementById('adm-rating-level').value"),'3');
+    console.log('PASS: Chrome mobile viewport, own rating, peer rating, details and admin level selector');
+  } finally {
+    socket?.terminate();
+    if(chrome.exitCode===null) { chrome.kill(); await new Promise(resolve=>chrome.once('exit',resolve)); }
+    rmSync(dir,{recursive:true,force:true});
+  }
+}
+module.exports = { checkRatingBrowser };
