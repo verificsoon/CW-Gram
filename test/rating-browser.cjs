@@ -55,13 +55,29 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
     await until("typeof currentUser !== 'undefined' && currentUser && document.querySelector('#brand-rating .rating-badge')?.textContent === '0'");
     await evaluate("switchTab('profile')");
     assert.equal(await evaluate("document.querySelector('#profile-hero .rating-badge').textContent"),'0');
-    await evaluate('openPeerProfile('+JSON.stringify(aliceId)+')');
-    assert.equal(await until("document.querySelector('#peer-profile-body .profile-display-name .rating-badge')?.textContent"),'3');
+    const dmId=await evaluate('chats.find(c=>c.peer?.id==='+JSON.stringify(aliceId)+').id');
+    await evaluate('switchTab("chats");openChat('+JSON.stringify(dmId)+');document.querySelector("#r-ava").click()');
+    await until("!document.getElementById('peer-profile-screen').classList.contains('hidden') && document.querySelector('#peer-profile-body .profile-display-name')");
+    assert.equal(await evaluate("Number(getComputedStyle(document.getElementById('peer-profile-screen')).zIndex)>Number(getComputedStyle(document.getElementById('chat-room')).zIndex)"),true);
+    assert.equal(await evaluate("document.querySelectorAll('#peer-profile-body .orbit-collectible').length"),1);
+    assert.equal(await evaluate("document.querySelectorAll('#peer-profile-body .winter-cap').length"),1);
+    assert.equal(await evaluate("document.querySelectorAll('#peer-profile-body .profile-channel-card').length"),1);
+
+    assert.equal(await until("document.querySelector('#peer-profile-body .profile-presence .rating-badge')?.textContent"),'3');
     await evaluate("document.querySelector('#peer-profile-body .rating-badge').click()");
     assert.equal(await evaluate("document.querySelector('.rating-detail h3').textContent"),'Уровень 3');
     await evaluate("closeModal();document.querySelector('#peer-profile-body .verified-badge').click()");
     assert.equal(await evaluate("document.querySelector('.verification-dialog h3').textContent"),'Аккаунт подтверждён');
+    await evaluate("closeModal();closePeerProfile()");
+    assert.equal(await evaluate("!document.getElementById('chat-room').classList.contains('hidden')"),true);
+    assert.equal(await evaluate("document.querySelectorAll('#chat-composer [aria-label=Подарок]').length"),0);
+    assert.equal(await evaluate("document.querySelector('.gift-message p').textContent"),'Enjoy your gift!');
+    await evaluate("openSessionsModal()");
+    await until("document.querySelector('.session-row')");
+    await evaluate("document.querySelector('.session-row').click()");
+    assert.equal(await evaluate("document.querySelector('.sheet-heading h3').textContent"),'Сеанс');
     await evaluate("closeModal();openStarsModal()");
+
     assert.equal(await evaluate("document.querySelector('.sheet-heading h3').textContent"),'Мои звёзды');
     await evaluate("openStarsBuy(500)");
     assert.equal(await evaluate("document.querySelector('.purchase-link').href"),'https://t.me/cowinbog');
@@ -78,7 +94,7 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
   } finally {
     socket?.terminate();
     if(chrome.exitCode===null) { chrome.kill(); await new Promise(resolve=>chrome.once('exit',resolve)); }
-    rmSync(dir,{recursive:true,force:true});
+    rmSync(dir,{recursive:true,force:true,maxRetries:8,retryDelay:200});
   }
 }
 module.exports = { checkRatingBrowser };

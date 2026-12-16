@@ -46,7 +46,27 @@ const NFT_GIFTS = [
   { slug: 'electricskull', name: 'Electric Skull', sampleId: 177, emoji: '💀', supply: '22 000', floor: '22 TON', stars: 190, bg: ['#29285e', '#13122b'] },
   { slug: 'eternalrose', name: 'Eternal Rose', sampleId: 1, emoji: '🌹', supply: '35 000', floor: '19 TON', stars: 160, bg: ['#631830', '#290913'] },
   { slug: 'khabibspapakha', name: "Khabib's Papakha", sampleId: 1, emoji: '🐑', supply: '15 000', floor: '35 TON', stars: 260, bg: ['#57534e', '#1c1917'] },
-  { slug: 'easteregg', name: 'Easter Egg', sampleId: 1, emoji: '🥚', supply: '173 176', floor: '5 TON', stars: 75, bg: ['#6b2143', '#2b0d1b'] }
+  { slug: 'easteregg', name: 'Easter Egg', sampleId: 1, emoji: '🥚', supply: '173 176', floor: '5 TON', stars: 75, bg: ['#6b2143', '#2b0d1b'] },
+  {"slug": "lolpop", "name": "Lol Pop", "sampleId": 1, "emoji": "🍭", "stars": 120, "bg": ["#a94e90", "#492b67"]},
+  {"slug": "toybear", "name": "Toy Bear", "sampleId": 1, "emoji": "🧸", "stars": 160, "bg": ["#ae7548", "#45312a"]},
+  {"slug": "jellybunny", "name": "Jelly Bunny", "sampleId": 1, "emoji": "🐰", "stars": 130, "bg": ["#5b87ae", "#27406d"]},
+  {"slug": "candycane", "name": "Candy Cane", "sampleId": 1, "emoji": "🍬", "stars": 95, "bg": ["#a84354", "#512545"]},
+  {"slug": "gingercookie", "name": "Ginger Cookie", "sampleId": 1, "emoji": "🍪", "stars": 100, "bg": ["#b67e4e", "#643722"]},
+  {"slug": "snowglobe", "name": "Snow Globe", "sampleId": 1, "emoji": "❄️", "stars": 180, "bg": ["#629cb8", "#29416b"]},
+  {"slug": "jinglebells", "name": "Jingle Bells", "sampleId": 1, "emoji": "🔔", "stars": 145, "bg": ["#bba460", "#5c4c31"]},
+  {"slug": "lovecandle", "name": "Love Candle", "sampleId": 1, "emoji": "🕯️", "stars": 125, "bg": ["#c06482", "#663047"]},
+  {"slug": "starnotepad", "name": "Star Notepad", "sampleId": 1, "emoji": "📒", "stars": 110, "bg": ["#7879c4", "#323a76"]},
+  {"slug": "magicpotion", "name": "Magic Potion", "sampleId": 1, "emoji": "🧪", "stars": 210, "bg": ["#865eb5", "#41255a"]},
+  {"slug": "crystalball", "name": "Crystal Ball", "sampleId": 1, "emoji": "🔮", "stars": 190, "bg": ["#637ac1", "#2c3968"]},
+  {"slug": "jackinthebox", "name": "Jack-in-the-Box", "sampleId": 1, "emoji": "🎁", "stars": 165, "bg": ["#bc6f72", "#683b75"]},
+  {"slug": "bdaycandle", "name": "Birthday Candle", "sampleId": 1, "emoji": "🎂", "stars": 90, "bg": ["#c78684", "#673b53"]},
+  {"slug": "flyingbroom", "name": "Flying Broom", "sampleId": 1, "emoji": "🧹", "stars": 200, "bg": ["#ad8860", "#50373d"]},
+  {"slug": "moussecake", "name": "Mousse Cake", "sampleId": 1, "emoji": "🍰", "stars": 115, "bg": ["#b9928a", "#613747"]},
+  {"slug": "berrybox", "name": "Berry Box", "sampleId": 1, "emoji": "🍓", "stars": 115, "bg": ["#9b486b", "#3e3459"]},
+  {"slug": "lightsword", "name": "Light Sword", "sampleId": 1, "emoji": "⚔️", "stars": 245, "bg": ["#547ac2", "#1b2b63"]},
+  {"slug": "minioscar", "name": "Mini Oscar", "sampleId": 1, "emoji": "🏆", "stars": 225, "bg": ["#d7ad56", "#644c25"]},
+  {"slug": "spicedwine", "name": "Spiced Wine", "sampleId": 1, "emoji": "🍷", "stars": 155, "bg": ["#ab546f", "#542538"]},
+  {"slug": "snoopdogg", "name": "Snoop Dogg", "sampleId": 1, "emoji": "🐶", "stars": 260, "bg": ["#689d78", "#2b4c42"]}
 ];
 
 const NFT_MODELS = ['Spectrum', 'Obsidian', 'Crimson', 'Golden', 'Cyber', 'Emerald', 'Royal'];
@@ -229,7 +249,7 @@ function saveDB() {
 const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.10' });
+  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.11' });
 });
 app.use(express.json({ limit: '16mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -255,7 +275,7 @@ function pushToChat(chat, event, payload, excludeUserId = null) {
 }
 
 function notifyRating(user) {
-  const payload = { userId: user.id, rating: ratingOf(user), verified: !!user.verified, premium: !!user.premium };
+  const payload = { userId: user.id, rating: ratingOf(user), verified: !!user.verified, premium: !!user.premium, supporter:!!user.supporter };
   const viewers = new Set([user.id]);
   for (const id of user.contacts || []) viewers.add(id);
   for (const viewer of Object.values(db.users)) if ((viewer.contacts || []).includes(user.id)) viewers.add(viewer.id);
@@ -273,6 +293,7 @@ wss.on('connection', (ws, req) => {
   }
 
   const userId = sess.userId;
+  ws.sessionToken = token;
   if (!socketsByUser.has(userId)) socketsByUser.set(userId, new Set());
   socketsByUser.get(userId).add(ws);
   db.users[userId].online = true;
@@ -285,6 +306,7 @@ wss.on('connection', (ws, req) => {
 
   ws.on('message', raw => {
     try {
+      if (!db.sessions[token] || db.users[userId]?.banned) return ws.close(4001, 'Session ended');
       const { event, payload } = JSON.parse(raw);
       if (event === 'typing' && payload?.chatId) {
         const chat = db.chats[payload.chatId];
@@ -349,7 +371,7 @@ function sanitizeSelf(u) {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName,
     username: u.username, bio: u.bio, birthday: u.birthday, address: u.address,
     avatar: u.avatar, color: u.color, isAdmin: u.role === 'admin',
-    verified: u.verified, premium: u.premium, stars: u.stars, ton: u.ton, rating: ratingOf(u),
+    verified: u.verified, premium: u.premium, supporter:!!u.supporter, stars: u.stars, ton: u.ton, grm:u.grm||0, banner:u.banner||null, winterHat:!!u.winterHat, profileChannelId:u.profileChannelId||null, rating: ratingOf(u),
     starHistory: u.starHistory || [], contacts: u.contacts || [], blocked: u.blocked || [],
     privacy: u.privacy, settings: u.settings, online: u.online, lastSeen: u.lastSeen
   };
@@ -368,7 +390,7 @@ function sanitizePublicUser(u, viewerId) {
     avatar: u.avatar,
     color: u.color,
     verified: u.verified,
-    premium: u.premium,
+    premium: u.premium, supporter:!!u.supporter, banner:u.banner||null, winterHat:!!u.winterHat, grm: u.privacy?.grm==='everybody'||u.id===viewerId ? (u.grm||0):null,
     rating: ratingOf(u),
     phone: canSeePrivacy(u, viewerId, 'phone') ? u.phone : null,
     birthday: canSeePrivacy(u, viewerId, 'birthday') ? u.birthday : null,
@@ -413,6 +435,7 @@ app.post('/api/auth/register', (req, res) => {
     settings: { theme: 'dark', fontSize: 15, language: 'ru', autoDownload: true, notifications: true }
   };
   db.users[id] = user;
+  ensureBotChat(user.id,'cowin-verif');
   db.chats['saved_' + id] = {
     id: 'saved_' + id, type: 'saved', title: 'Избранное', description: 'Облачное хранилище',
     avatar: null, color: '#0a84ff', isPublic: false, inviteCode: null,
@@ -446,6 +469,7 @@ app.post('/api/auth/login', (req, res) => {
 
 app.post('/api/auth/logout', requireAuth, (req, res) => {
   delete db.sessions[req.token];
+  for (const ws of socketsByUser.get(req.user.id)||[]) if(ws.sessionToken===req.token) ws.close(4001,'Session ended');
   saveDB();
   res.json({ ok: true });
 });
@@ -454,11 +478,21 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeSelf(req.user) });
 });
 
+const sessionId = t => crypto.createHash('sha256').update(t).digest('hex').slice(0,24);
 app.get('/api/auth/sessions', requireAuth, (req, res) => {
   const list = Object.entries(db.sessions)
     .filter(([, s]) => s.userId === req.user.id)
-    .map(([t, s]) => ({ id: t.slice(0, 12), current: t === req.token, device: s.device, lastActive: s.lastActive }));
+    .map(([t, s]) => ({ id: sessionId(t), current: t === req.token, device: s.device, createdAt:s.createdAt, lastActive: s.lastActive }));
   res.json({ sessions: list });
+});
+
+app.delete('/api/auth/sessions/:id', requireAuth, (req,res)=>{
+  const pair=Object.entries(db.sessions).find(([t,session])=>session.userId===req.user.id && sessionId(t)===req.params.id);
+  if(!pair)return res.status(404).json({error:'Сессия не найдена'});
+  if(pair[0]===req.token)return res.status(400).json({error:'Текущая сессия завершается через выход из аккаунта'});
+  delete db.sessions[pair[0]];
+  for(const socket of socketsByUser.get(req.user.id)||[]) if(socket.sessionToken===pair[0]) socket.close(4001,'Session ended');
+  saveDB();res.json({ok:true});
 });
 
 // ==================== ЗАГРУЗКА МЕДИАФАЙЛОВ ====================
@@ -498,6 +532,18 @@ app.patch('/api/profile', requireAuth, (req, res) => {
   res.json({ user: sanitizeSelf(u) });
 });
 
+const validBanner = value => value===null || (typeof value==='string' && (/^#[0-9a-f]{6}$/i.test(value) || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length<=600000));
+app.patch('/api/profile/style',requireAuth,(req,res)=>{
+  const u=req.user,{banner,winterHat,profileChannelId,showGrm}=req.body;
+  if(banner!==undefined && !validBanner(banner))return res.status(400).json({error:'Недопустимый фон'});
+  if(winterHat!==undefined && typeof winterHat!=='boolean')return res.status(400).json({error:'Некорректная настройка'});
+  if(profileChannelId!==undefined && profileChannelId!==null){const c=db.chats[profileChannelId];if(!c||c.type!=='channel'||c.ownerId!==u.id||!c.isPublic)return res.status(400).json({error:'Выберите свой публичный канал'});}
+  if(banner!==undefined)u.banner=banner;
+  if(winterHat!==undefined)u.winterHat=winterHat;
+  if(profileChannelId!==undefined)u.profileChannelId=profileChannelId;
+  if(typeof showGrm==='boolean')u.privacy.grm=showGrm?'everybody':'nobody';
+  saveDB();res.json({user:sanitizeSelf(u)});
+});
 app.patch('/api/profile/security', requireAuth, (req, res) => {
   const u = req.user;
   const { currentPassword, newPassword, newCloudPassword, newPhone } = req.body;
@@ -530,7 +576,10 @@ app.patch('/api/profile/privacy', requireAuth, (req, res) => {
 });
 
 app.patch('/api/profile/settings', requireAuth, (req, res) => {
-  Object.assign(req.user.settings, req.body || {});
+  const b=req.body||{},settings=req.user.settings||={};
+  for(const key of ['notifications','autoDownload','snow'])if(typeof b[key]==='boolean')settings[key]=b[key];
+  if(['dark','light'].includes(b.theme))settings.theme=b.theme;
+  if([14,15,17].includes(b.fontSize))settings.fontSize=b.fontSize;
   saveDB();
   res.json({ settings: req.user.settings });
 });
@@ -542,13 +591,13 @@ app.get('/api/users/:id', requireAuth, (req, res) => {
   const sharedChats = Object.values(db.chats)
     .filter(c => (c.type === 'group' || c.type === 'channel') && c.members.includes(req.user.id) && c.members.includes(target.id))
     .map(c => ({ id: c.id, title: c.title, type: c.type, membersCount: c.members.length }));
-  const ownedChannel = Object.values(db.chats).find(c => c.type === 'channel' && c.ownerId === target.id);
+  const ownedChannel = Object.values(db.chats).find(c => c.type === 'channel' && c.ownerId === target.id && (c.isPublic || c.members.includes(req.user.id)) && (target.profileChannelId===undefined || target.profileChannelId===c.id));
   res.json({
     user: sanitizePublicUser(target, req.user.id),
     isContact: req.user.contacts.includes(target.id),
     isBlocked: req.user.blocked.includes(target.id),
     sharedChats,
-    channel: ownedChannel ? { id: ownedChannel.id, title: ownedChannel.title, subscribers: ownedChannel.members.length, lastPost: ownedChannel.messages.slice(-1)[0]?.text || '' } : null
+    channel: ownedChannel ? { id: ownedChannel.id, title: ownedChannel.title, avatar:ownedChannel.avatar, color:ownedChannel.color, subscribers: ownedChannel.members.length, lastPost: ownedChannel.messages.filter(m=>!m.deletedForAll && !(m.deletedFor||[]).includes(req.user.id)).slice(-1)[0]?.text || '' } : null
   });
 });
 
@@ -639,7 +688,7 @@ function formatChatForUser(c, userId) {
     id: c.id, type: c.type, title, description: c.description, avatar, color,
     isPublic: c.isPublic, inviteCode: c.inviteCode, ownerId: c.ownerId, admins: c.admins,
     members: c.members.map(id => db.users[id] ? { id, name: `${db.users[id].firstName} ${db.users[id].lastName}`.trim(), avatar: db.users[id].avatar } : null).filter(Boolean),
-    peer, pinnedMessageId: c.pinnedMessageId,
+    peer, pinnedMessageId: c.pinnedMessageId, banner:c.banner||null, chatBackground:c.chatBackground||null, paidReactions:!!c.paidReactions, botId:c.botId||null, giveaway:c.giveaway||null,
     muted: (c.mutedBy || []).includes(userId),
     archived: (c.archivedBy || []).includes(userId),
     pinned: (c.pinnedBy || []).includes(userId),
@@ -647,6 +696,46 @@ function formatChatForUser(c, userId) {
     messages: visibleMsgs
   };
 }
+
+const SYSTEM_BOT={id:'cowin-verif',name:'COWIN Verif',description:'Поддержка проекта CW-Gram',system:true};
+function getBot(id){return id===SYSTEM_BOT.id?SYSTEM_BOT:(db.bots||[]).find(b=>b.id===id);}
+function ensureBotChat(userId,botId){
+  const bot=getBot(botId);if(!bot)return null;
+  let c=Object.values(db.chats).find(c=>c.type==='bot'&&c.botId===botId&&c.members.includes(userId));
+  if(!c){c={id:'bot_'+uid(),type:'bot',botId,title:bot.name,description:bot.description,avatar:null,color:'#327482',isPublic:false,inviteCode:null,ownerId:userId,admins:[userId],members:[userId],pinnedMessageId:null,mutedBy:[],archivedBy:[],pinnedBy:[],unreadCounts:{},messages:[]};db.chats[c.id]=c;}
+  return c;
+}
+function botMessage(c,text,action){
+  const message={id:uid(),senderId:'bot:'+c.botId,type:'text',text,botAction:action||null,reactions:{},readBy:[],views:1,createdAt:Date.now()};
+  c.messages.push(message);pushToChat(c,'message:new',{chatId:c.id,message});return message;
+}
+app.get('/api/bots',requireAuth,(req,res)=>{res.json({bots:[SYSTEM_BOT,...(db.bots||[]).map(b=>({id:b.id,name:b.name,description:b.description,ownerId:b.ownerId,...(b.ownerId===req.user.id?{start:b.start,keyword:b.keyword,reply:b.reply,fallback:b.fallback}:{})}))]});});
+app.post('/api/bots',requireAuth,(req,res)=>{
+  const {name,description,start,keyword,reply,fallback,id}=req.body;
+  if(typeof name!=='string'||!name.trim()||name.length>60||/cowin\s*verif|cw\s*gram\s*verif/i.test(name))return res.status(400).json({error:'Введите другое имя бота'});
+  const data={name:name.trim(),description:String(description||'').slice(0,200),start:String(start||'Привет!').slice(0,1000),keyword:String(keyword||'').trim().slice(0,80),reply:String(reply||'').slice(0,1000),fallback:String(fallback||'Не понимаю команду.').slice(0,1000)};
+  db.bots ||= [];
+  let bot=id&&db.bots.find(b=>b.id===id&&b.ownerId===req.user.id);
+  if(id&&!bot)return res.status(404).json({error:'Бот не найден'});
+  if(!bot){if(db.bots.filter(b=>b.ownerId===req.user.id).length>=10)return res.status(400).json({error:'До 10 ботов на аккаунт'});bot={id:uid(),ownerId:req.user.id};db.bots.push(bot);}
+  Object.assign(bot,data);
+  for(const c of Object.values(db.chats))if(c.botId===bot.id){c.title=bot.name;c.description=bot.description;}
+  saveDB();res.json({bot});
+});
+app.post('/api/bots/:id/open',requireAuth,(req,res)=>{
+  const c=ensureBotChat(req.user.id,req.params.id);if(!c)return res.status(404).json({error:'Бот не найден'});
+  saveDB();res.json({chat:formatChatForUser(c,req.user.id)});
+});
+app.post('/api/bots/:id/support',requireAuth,(req,res)=>{
+  if(req.params.id!==SYSTEM_BOT.id)return res.status(404).json({error:'Бот не найден'});
+  const c=ensureBotChat(req.user.id,SYSTEM_BOT.id),u=req.user;
+  if(u.supporter)return res.json({user:sanitizeSelf(u),already:true});
+  if(!c.messages.some(m=>m.botAction==='support'))return res.status(400).json({error:'Сначала нажмите Старт'});
+  if(u.stars+5000>MAX_POINTS)return res.status(400).json({error:'Достигнут предел баланса'});
+  u.supporter=true;u.stars+=5000;(u.starHistory||=[]).unshift({title:'Поддержка CW-Gram',amount:'+5000 ★',delta:5000,at:Date.now()});
+  botMessage(c,'Спасибо за поддержку проекта! Начислено 5 000 звёзд. Значок поддержки появился в профиле.');
+  saveDB();notifyRating(u);pushToUser(u.id,'user:update',sanitizeSelf(u));res.json({user:sanitizeSelf(u),already:false});
+});
 
 app.get('/api/chats', requireAuth, (req, res) => {
   const list = Object.values(db.chats)
@@ -657,7 +746,7 @@ app.get('/api/chats', requireAuth, (req, res) => {
 
 app.post('/api/chats/dm', requireAuth, (req, res) => {
   const peer = db.users[req.body.peerId];
-  if (!peer) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (!peer || peer.id===req.user.id || peer.banned) return res.status(404).json({ error: 'Пользователь не найден' });
   if (peer.blocked.includes(req.user.id) || !canSeePrivacy(peer, req.user.id, 'messages')) {
     return res.status(403).json({ error: 'Пользователь ограничил получение сообщений' });
   }
@@ -696,7 +785,7 @@ app.post('/api/chats/create', requireAuth, (req, res) => {
 
 app.post('/api/chats/:id/join', requireAuth, (req, res) => {
   const chat = db.chats[req.params.id] || Object.values(db.chats).find(c => c.inviteCode === req.params.id);
-  if (!chat || (!chat.isPublic && chat.inviteCode !== req.body.inviteCode)) {
+  if (!chat || !['group','channel'].includes(chat.type) || (!chat.isPublic && chat.inviteCode !== req.body.inviteCode)) {
     return res.status(404).json({ error: 'Чат недоступен' });
   }
   if (!chat.members.includes(req.user.id)) chat.members.push(req.user.id);
@@ -716,6 +805,46 @@ app.patch('/api/chats/:id/prefs', requireAuth, (req, res) => {
   res.json({ chat: formatChatForUser(chat, req.user.id) });
 });
 
+function channelAdmin(req,res){const c=db.chats[req.params.id];if(!c||c.type!=='channel'||!c.admins.includes(req.user.id)){res.status(403).json({error:'Только администратор канала'});return null;}return c;}
+app.patch('/api/chats/:id/channel',requireAuth,(req,res)=>{
+  const c=channelAdmin(req,res);if(!c)return;
+  const {title,description,banner,chatBackground,paidReactions}=req.body;
+  if([banner,chatBackground].some(v=>v!==undefined&&!validBanner(v)))return res.status(400).json({error:'Некорректный фон'});
+  if(typeof title==='string'&&title.trim())c.title=title.trim().slice(0,100);
+  if(typeof description==='string')c.description=description.slice(0,1000);
+  if(banner!==undefined)c.banner=banner;
+  if(chatBackground!==undefined)c.chatBackground=chatBackground;
+  if(typeof paidReactions==='boolean')c.paidReactions=paidReactions;
+  saveDB();res.json({chat:formatChatForUser(c,req.user.id)});
+});
+app.post('/api/chats/:id/giveaway',requireAuth,(req,res)=>{
+  const c=channelAdmin(req,res);if(!c)return;
+  if(c.giveaway&&!c.giveaway.winnerId)return res.status(409).json({error:'Завершите текущий розыгрыш'});
+  const prize=String(req.body.prize||'').trim().slice(0,200);if(!prize)return res.status(400).json({error:'Укажите приз'});
+  c.giveaway={id:uid(),prize,createdAt:Date.now(),winnerId:null};saveDB();res.json({chat:formatChatForUser(c,req.user.id)});
+});
+app.post('/api/chats/:id/giveaway/draw',requireAuth,(req,res)=>{
+  const c=channelAdmin(req,res);if(!c)return;
+  if(!c.giveaway||c.giveaway.winnerId)return res.status(409).json({error:'Нет активного розыгрыша'});
+  const ids=c.members.filter(id=>!c.admins.includes(id)&&db.users[id]&&!db.users[id].banned);
+  if(!ids.length)return res.status(400).json({error:'Нет участников кроме администраторов'});
+  const winner=db.users[ids[crypto.randomInt(ids.length)]];
+  c.giveaway.winnerId=winner.id;c.giveaway.winnerName=winner.firstName+' '+winner.lastName;c.giveaway.finishedAt=Date.now();
+  const msg={id:uid(),senderId:req.user.id,type:'system',text:'Розыгрыш: '+c.giveaway.prize+' · Победитель: '+c.giveaway.winnerName,reactions:{},readBy:[req.user.id],views:1,createdAt:Date.now()};
+  c.messages.push(msg);for(const id of c.members)if(id!==req.user.id)c.unreadCounts[id]=(c.unreadCounts[id]||0)+1;
+  saveDB();pushToChat(c,'message:new',{chatId:c.id,message:msg});res.json({chat:formatChatForUser(c,req.user.id)});
+});
+app.post('/api/chats/:id/messages/:mid/stars',requireAuth,(req,res)=>{
+  const c=db.chats[req.params.id],m=c?.messages.find(m=>m.id===req.params.mid&&!m.deletedForAll&&!(m.deletedFor||[]).includes(req.user.id));
+  if(!c||c.type!=='channel'||!c.paidReactions||!c.members.includes(req.user.id)||!m||m.type==='system')return res.status(400).json({error:'Платные реакции недоступны'});
+  const recipient=db.users[c.ownerId],amount=parseRating(req.body.amount);
+  if(!recipient||recipient.id===req.user.id||amount===null||amount<1||amount>1000||req.user.stars<amount||recipient.stars+amount>MAX_POINTS)return res.status(400).json({error:'Недопустимая сумма или недостаточный баланс'});
+  req.user.stars-=amount;recipient.stars+=amount;addRating(req.user,amount);
+  (req.user.starHistory||=[]).unshift({title:'Реакция: '+c.title,amount:'-'+amount+' ★',delta:-amount,at:Date.now()});
+  (recipient.starHistory||=[]).unshift({title:'Реакция на канал: '+c.title,amount:'+'+amount+' ★',delta:amount,at:Date.now()});
+  m.paidStars=(m.paidStars||0)+amount;saveDB();notifyRating(req.user);pushToUser(recipient.id,'user:update',sanitizeSelf(recipient));pushToChat(c,'message:stars',{chatId:c.id,msgId:m.id,paidStars:m.paidStars});
+  res.json({paidStars:m.paidStars,stars:req.user.stars});
+});
 app.post('/api/chats/:id/read', requireAuth, (req, res) => {
   const chat = db.chats[req.params.id];
   if (!chat || !chat.members.includes(req.user.id)) return res.status(404).json({ error: 'Не найден' });
@@ -733,9 +862,12 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   if (!chat || !chat.members.includes(req.user.id)) return res.status(404).json({ error: 'Чат не найден' });
   if (chat.type === 'channel' && !chat.admins.includes(req.user.id)) return res.status(403).json({ error: 'Писать в канал могут только админы' });
 
+  if(chat.type==='dm'){const peer=db.users[chat.members.find(id=>id!==req.user.id)];if(!peer||peer.blocked.includes(req.user.id)||!canSeePrivacy(peer,req.user.id,'messages'))return res.status(403).json({error:'Отправка недоступна'});}
   const { type = 'text', text = '', mediaUrl = null, fileName = null, duration = null, replyToId = null, forwardedFrom = null } = req.body;
+  if(!['text','photo','video','voice','file'].includes(type))return res.status(400).json({error:'Недопустимый тип сообщения'});
+  if(chat.type==='bot'&&type!=='text')return res.status(400).json({error:'Бот принимает текст'});
   const msg = {
-    id: uid(), senderId: req.user.id, type, text: String(text), mediaUrl, fileName, duration,
+    id: uid(), senderId: req.user.id, type, text: String(text).slice(0,12000), mediaUrl, fileName, duration,
     replyToId, forwardedFrom, edited: false, deletedFor: [], deletedForAll: false,
     reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now()
   };
@@ -745,13 +877,19 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   }
   saveDB();
   pushToChat(chat, 'message:new', { chatId: chat.id, message: msg });
+  if(chat.type==='bot'){
+    const bot=getBot(chat.botId),input=String(text).trim().toLowerCase();
+    if(bot?.system)botMessage(chat,req.user.supporter?'Вы уже поддержали проект. Спасибо!':input==='/start'?'Нажмите кнопку ниже, чтобы поддержать CW-Gram и получить 5 000 внутренних звёзд.':'Отправьте /start, чтобы начать.',!req.user.supporter&&input==='/start'?'support':null);
+    else if(bot)botMessage(chat,input==='/start'?bot.start:bot.keyword&&input===bot.keyword.toLowerCase()?bot.reply:bot.fallback);
+    saveDB();
+  }
   res.json({ message: msg });
 });
 
 app.patch('/api/chats/:id/messages/:mid', requireAuth, (req, res) => {
   const chat = db.chats[req.params.id];
   const msg = chat?.messages.find(m => m.id === req.params.mid);
-  if (!msg || msg.senderId !== req.user.id) return res.status(403).json({ error: 'Нельзя редактировать' });
+  if (!msg || !chat.members.includes(req.user.id) || msg.senderId !== req.user.id) return res.status(403).json({ error: 'Нельзя редактировать' });
   msg.text = String(req.body.text || '');
   msg.edited = true;
   saveDB();
@@ -776,6 +914,7 @@ app.post('/api/chats/:id/messages/:mid/react', requireAuth, (req, res) => {
   const msg = chat?.messages.find(m => m.id === req.params.mid);
   if (!msg || !chat.members.includes(req.user.id)) return res.status(404).json({ error: 'Не найдено' });
   const emoji = String(req.body.emoji || '❤️');
+  if(!['👍','❤️','🔥','😂','⚡','🎉'].includes(emoji))return res.status(400).json({error:'Недоступная реакция'});
   msg.reactions[emoji] = msg.reactions[emoji] || [];
   if (msg.reactions[emoji].includes(req.user.id)) {
     msg.reactions[emoji] = msg.reactions[emoji].filter(id => id !== req.user.id);
@@ -810,6 +949,7 @@ app.get('/api/stories', requireAuth, (req, res) => {
 });
 
 app.post('/api/stories', requireAuth, (req, res) => {
+  if(chat.type==='dm'){const peer=db.users[chat.members.find(id=>id!==req.user.id)];if(!peer||peer.blocked.includes(req.user.id)||!canSeePrivacy(peer,req.user.id,'messages'))return res.status(403).json({error:'Отправка недоступна'});}
   const { type = 'text', text = '', mediaUrl = null, privacy = 'everybody', savedToProfile = false } = req.body;
   const story = {
     id: uid(), userId: req.user.id, type, text: String(text), mediaUrl, privacy, savedToProfile: !!savedToProfile,
@@ -835,9 +975,10 @@ app.get('/api/catalog', requireAuth, (req, res) => {
 });
 
 app.post('/api/gifts/buy', requireAuth, (req, res) => {
-  const { kind, idOrSlug, targetChatId = null } = req.body;
+  const { kind, idOrSlug, targetChatId = null, note = '' } = req.body;
   if (!['regular', 'nft'].includes(kind)) return res.status(400).json({ error: 'Неизвестный вид подарка' });
   if (targetChatId && (!db.chats[targetChatId]?.members.includes(req.user.id) || db.chats[targetChatId].type !== 'dm')) return res.status(400).json({ error: 'Выберите личный чат' });
+  if(targetChatId){const c=db.chats[targetChatId],peer=db.users[c.members.find(id=>id!==req.user.id)];if(!peer||peer.blocked.includes(req.user.id)||!canSeePrivacy(peer,req.user.id,'messages'))return res.status(403).json({error:'Отправка недоступна'});}
   const tpl = kind === 'nft' ? NFT_GIFTS.find(x => x.slug === idOrSlug) : REGULAR_GIFTS.find(x => x.id === idOrSlug);
   if (!tpl) return res.status(404).json({ error: 'Подарок не найден' });
   if (req.user.stars < tpl.stars) return res.status(400).json({ error: 'Недостаточно звёзд ★' });
@@ -861,8 +1002,9 @@ app.post('/api/gifts/buy', requireAuth, (req, res) => {
     const peerId = chat.type === 'dm' ? (chat.members.find(x => x !== req.user.id) || req.user.id) : req.user.id;
     gift.ownerId = peerId;
     db.gifts[gift.uid] = gift;
-    const msg = { id: uid(), senderId: req.user.id, type: 'gift', text: '', giftSnapshot: gift, reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
+    const msg = { id: uid(), senderId: req.user.id, type: 'gift', text: String(note).slice(0,500), giftSnapshot: structuredClone(gift), reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
     chat.messages.push(msg);
+    chat.unreadCounts[peerId]=(chat.unreadCounts[peerId]||0)+1;
     saveDB();
     notifyRating(req.user);
     pushToChat(chat, 'message:new', { chatId: chat.id, message: msg });
@@ -878,6 +1020,8 @@ app.post('/api/gifts/buy', requireAuth, (req, res) => {
 app.post('/api/gifts/:uid/pin', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || g.ownerId !== req.user.id) return res.status(403).json({ error: 'Не ваш подарок' });
+  if(!g.isNft)return res.status(400).json({error:'Закреплять можно коллекционные подарки'});
+  if(!g.pinned && Object.values(db.gifts).filter(x=>x.ownerId===req.user.id&&x.pinned).length>=6)return res.status(400).json({error:'Можно закрепить не более шести подарков'});
   g.pinned = !g.pinned;
   saveDB();
   res.json({ gift: g });
@@ -935,11 +1079,13 @@ app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
 app.post('/api/gifts/:uid/send', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   const chat = db.chats[req.body.chatId];
-  if (!g || g.ownerId !== req.user.id || !chat || !chat.members.includes(req.user.id)) return res.status(400).json({ error: 'Ошибка отправки' });
+  if (!g || g.ownerId !== req.user.id || !chat || chat.type!=='dm' || !chat.members.includes(req.user.id)) return res.status(400).json({ error: 'Ошибка отправки' });
   const newOwner = chat.type === 'dm' ? (chat.members.find(x => x !== req.user.id) || req.user.id) : req.user.id;
+  const peer=db.users[newOwner];if(!peer||peer.blocked.includes(req.user.id)||!canSeePrivacy(peer,req.user.id,'messages'))return res.status(403).json({error:'Отправка недоступна'});
   g.ownerId = newOwner; g.pinned = false; g.forSale = false;
-  const msg = { id: uid(), senderId: req.user.id, type: 'gift', text: '', giftSnapshot: g, reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
+  const msg = { id: uid(), senderId: req.user.id, type: 'gift', text: String(req.body.note||'').slice(0,500), giftSnapshot: structuredClone(g), reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
   chat.messages.push(msg);
+  chat.unreadCounts[newOwner]=(chat.unreadCounts[newOwner]||0)+1;
   saveDB();
   pushToChat(chat, 'message:new', { chatId: chat.id, message: msg });
   res.json({ message: msg });
@@ -961,7 +1107,7 @@ app.post('/api/calls', requireAuth, (req, res) => {
 app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
   const users = Object.values(db.users).map(u => ({
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName, username: u.username,
-    stars: u.stars, ton: u.ton, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role, rating: ratingOf(u)
+    stars: u.stars, ton: u.ton, grm:u.grm||0, supporter:!!u.supporter, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role, rating: ratingOf(u)
   }));
   res.json({ users, maxLevel, maxPoints:MAX_POINTS, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
 });
@@ -986,6 +1132,8 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
     if (action === 'starsRefund') addRating(target, -amt);
     (target.starHistory ||= []).unshift({ title: action === 'starsRefund' ? 'Возврат звёзд' : 'Начисление системой', amount: `${delta>0?'+':''}${delta} ★`, delta, at: Date.now() });
     auditDetails = `Звёзды: ${delta>0?'+':''}${delta} (${target.firstName})`;
+  } else if(action==='grm'){
+    const amt=Number(amount);if(!Number.isFinite(amt)||amt<=0||amt>MAX_POINTS||(target.grm||0)+amt>MAX_POINTS)return res.status(400).json({error:'Некорректное количество GRM'});target.grm=(target.grm||0)+amt;
   } else if (action === 'ton') {
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0 || amt > MAX_POINTS || (target.ton||0) + amt > MAX_POINTS) return res.status(400).json({ error: 'Некорректная сумма TON' });

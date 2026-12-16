@@ -33,8 +33,8 @@ async function api(method, path, body, token, status=200) {
 (async()=>{
   try {
     await start();
-    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.10');
-    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.10/);
+    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.11');
+    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.11/);
     for(const file of ['/styles.css','/app.js']) assert.equal((await fetch(base+file)).status,200);
     await api('GET','/api/chats',null,null,401);
     const creds = n => ({phone:'+888 12-34'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
@@ -82,6 +82,56 @@ async function api(method, path, body, token, status=200) {
     await api('POST','/api/chats/'+chat.id+'/messages',{text},login.token);
     assert.equal((await received).message.text,text);
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
+    // New feature integration: one-time support bonus, bot ownership, GRM privacy, channel and gifts.
+    const systemChat=(await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.botId==='cowin-verif');
+    assert.ok(systemChat,'Onboarding bot exists immediately');
+    await api('POST','/api/bots/cowin-verif/support',{},bob.token,400);
+    await api('POST','/api/chats/'+systemChat.id+'/messages',{text:'/start'},bob.token);
+    const support=await api('POST','/api/bots/cowin-verif/support',{},bob.token);
+    assert.equal(support.user.stars,5000);
+    assert.equal(support.user.supporter,true);
+    assert.equal(support.user.verified,false);
+    assert.equal((await api('POST','/api/bots/cowin-verif/support',{},bob.token)).user.stars,5000);
+    const bot=(await api('POST','/api/bots',{name:'Test helper',start:'Ready',keyword:'ping',reply:'pong',fallback:'Unknown'},alice.token)).bot;
+    await api('POST','/api/bots',{id:bot.id,name:'Wrong owner'},bob.token,404);
+    const botChat=(await api('POST','/api/bots/'+bot.id+'/open',{},bob.token)).chat;
+    await api('POST','/api/chats/'+botChat.id+'/messages',{text:'ping'},bob.token);
+    assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===botChat.id).messages.at(-1).text,'pong');
+    const grm=(await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'grm',amount:3.5},owner.token)).target;
+    assert.equal(grm.grm,3.5);
+    assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.grm,null);
+    const channel=(await api('POST','/api/chats/create',{type:'channel',title:'Smoke channel',isPublic:true},alice.token)).chat;
+    await api('POST','/api/chats/'+channel.id+'/join',{},bob.token);
+    await api('PATCH','/api/chats/'+channel.id+'/channel',{paidReactions:true,banner:'#364e5e',chatBackground:'#243548'},alice.token);
+    await api('PATCH','/api/chats/'+channel.id+'/channel',{paidReactions:false},bob.token,403);
+    await api('PATCH','/api/profile/style',{banner:'#685743',winterHat:true,showGrm:true,profileChannelId:channel.id},alice.token);
+    const peer=await api('GET','/api/users/'+alice.user.id,null,bob.token);
+    assert.equal(peer.user.grm,3.5);assert.equal(peer.user.winterHat,true);assert.equal(peer.channel.id,channel.id);
+    assert.equal(peer.user.banner,'#685743');
+    await api('PATCH','/api/profile/style',{banner:'javascript:alert(1)'},alice.token,400);
+    const post=(await api('POST','/api/chats/'+channel.id+'/messages',{text:'Channel post'},alice.token)).message;
+    await api('POST','/api/chats/'+channel.id+'/messages/'+post.id+'/stars',{amount:10},bob.token);
+    assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.stars,4990);
+    await api('POST','/api/chats/'+channel.id+'/giveaway',{prize:'Example free prize'},alice.token);
+    const draw=(await api('POST','/api/chats/'+channel.id+'/giveaway/draw',{},alice.token)).chat;
+    assert.equal(draw.giveaway.winnerId,bob.user.id);
+    await api('POST','/api/chats/'+channel.id+'/giveaway/draw',{},alice.token,409);
+    const gift=(await api('GET','/api/users/'+alice.user.id,null,alice.token)).user.gifts[0];
+    const sent=(await api('POST','/api/gifts/'+gift.uid+'/send',{chatId:chat.id,note:'Enjoy your gift!'},alice.token)).message;
+    assert.equal(sent.text,'Enjoy your gift!');
+    assert.equal(sent.giftSnapshot.ownerId,bob.user.id);
+    const cat=await api('GET','/api/catalog',null,bob.token);
+    assert.ok(cat.nft.length>=35);
+    await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'gift',giftKind:'nft',giftKey:'lolpop',giftNum:12},owner.token);
+    const collectible=(await api('GET','/api/users/'+alice.user.id,null,alice.token)).user.gifts.find(g=>g.slug==='lolpop');
+    await api('POST','/api/gifts/'+collectible.uid+'/pin',{},alice.token);
+    const extraLogin=await api('POST','/api/auth/login',b);
+    const sessions=(await api('GET','/api/auth/sessions',null,bob.token)).sessions;
+    const other=sessions.find(x=>!x.current);assert.match(other.id,/^[a-f0-9]{24}$/);
+    await api('DELETE','/api/auth/sessions/'+other.id,null,bob.token);
+    await api('GET','/api/auth/me',null,extraLogin.token,401);
+    await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'rating',amount:0},owner.token);
+    await api('PATCH','/api/profile/settings',{snow:true},alice.token);
     let persisted=false;
     for(let i=0;i<80;i++){
       const {rows}=await pool.query('SELECT payload FROM cwgram_state WHERE id=1');
@@ -92,6 +142,8 @@ async function api(method, path, body, token, status=200) {
     socket.close(); await stop(); await start();
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
+    assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.supporter,true);
+    assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.settings.snow,true);
     if (process.env.CW_BROWSER_TEST === '1') await require('./rating-browser.cjs').checkRatingBrowser(base,bob.token,alice.user.id,owner.token);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
   } finally { if(socket) socket.terminate(); await stop(); await pool.end(); }
