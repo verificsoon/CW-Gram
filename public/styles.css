@@ -644,3 +644,62 @@ body.light { --bg:#edf5f5; --card:#fff; --card2:#e1eeee; --cyan:#176b69; --cyan-
 .m-meta .cw-ico { width:14px;height:14px;vertical-align:middle; }
 .cam-badge .cw-ico,.g-pin .cw-ico { width:17px;height:17px; }
 @media(max-width:600px) { .m-sheet.screen-sheet,.m-sheet.wide-sheet { max-height:96dvh;padding:14px 16px max(22px,env(safe-area-inset-bottom)); } .sheet-heading h3 { font-size:17px; } .admin-card { padding:12px; } }
+
+/* CW-Gram 11 — layered profile, collectibles and conversations */
+#chat-room { z-index:46; }
+#peer-profile-screen { z-index:55; }
+#global-search-screen { z-index:56; }
+#peer-profile-screen .topbar { background:var(--card);border-bottom:1px solid var(--line); }
+.profile-cover { --cover:#2c505c; margin:0 12px 14px; border-radius:24px; overflow:hidden; background:radial-gradient(ellipse at 50% 8%,#88b2bd3b,transparent 70%), linear-gradient(160deg,var(--cover),#172a35); color:#f5fbff; }
+.profile-cover .p-hero { margin:0; border-radius:0;background:transparent!important; padding:24px 12px 12px; }
+.profile-cover .p-actions { padding:8px 12px 12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px; }
+#own-profile-cover .p-actions { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.profile-cover .p-act { background:#04151b42; color:#f6fbff;border:1px solid #ffffff20;border-radius:16px;min-width:0;display:grid;justify-items:center;gap:6px;min-height:64px;font-size:12px;padding:8px 3px; }
+.profile-cover .p-act .cw-ico { width:23px;height:23px; }
+.profile-orbit { width:min(315px,100%);height:168px;position:relative;margin:0 auto 10px;display:grid;place-items:center; }
+.profile-avatar-wrap { position:relative;z-index:2;display:grid;place-items:center; }
+.profile-avatar-wrap .orbit-ava { width:112px;height:112px;border:3px solid #ffffffa0;box-shadow:0 9px 22px #0004; }
+.orbit-collectible { position:absolute;width:60px;height:60px;transform:translate(-50%,-20%);display:grid;place-items:center;isolation:isolate;border:0;border-radius:19px;box-shadow:0 0 20px var(--gift-c1);color:white;z-index:3; background:radial-gradient(circle at center,#ffffff38,transparent);cursor:pointer; }
+.orbit-collectible img { filter:drop-shadow(0 3px 4px #0006); }
+.profile-presence { display:flex;align-items:center;justify-content:center;gap:6px;color:#d0e0e6; }
+.profile-wallet,.public-balance { display:flex;align-items:center;justify-content:center;gap:8px;padding:0 10px 15px;flex-wrap:wrap; }
+.profile-wallet .profile-balance { margin:0;color:#e3f7fa;background:#12283180;border-color:#ffffff30; }
+.public-balance { color:#e4f6fb;font-weight:650;font-size:13px; }
+.public-balance .cw-ico,.profile-balance .cw-ico { width:16px;height:16px; }
+.profile-channel-card { width:calc(100% - 24px);margin:0 12px 12px;padding:14px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);text-align:left;display:grid;gap:12px; }
+.channel-card-label { display:flex;align-items:center;gap:7px;font-size:13px;color:var(--cyan); }
+.channel-card-label span { color:var(--muted);font-size:11px; }
+.channel-card-main { display:flex;align-items:center;gap:11px; }.channel-card-main>div:nth-child(2) { min-width:0;flex:1;display:grid;gap:4px; }.channel-card-main small { color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.profile-info .info-item { padding:12px 2px; }.profile-info .info-v { white-space:pre-wrap;overflow-wrap:anywhere; }
+.profile-contact { width:100%;display:flex;align-items:center;gap:10px;padding:10px;color:var(--cyan);background:none;border:0;text-align:left; }
+.peer-tabs { margin:12px; }.peer-tabs .p-stab { flex:1;padding:8px 2px; }
+.supporter-badge { position:relative;display:inline-grid;place-items:center;width:22px;height:22px;background:#1a897f;color:#fff;border:1px solid #a7f2ce80;border-radius:8px;padding:2px;vertical-align:middle; }
+.supporter-badge .cw-ico:first-child { width:16px;height:16px;fill:#c4f9d6;stroke:#c4f9d6; }.supporter-badge .cw-ico:last-child { position:absolute; width:10px;height:10px;color:#14514c;stroke-width:3; }
+.c-title .supporter-badge { width:17px;height:17px; }.c-title .supporter-badge .cw-ico:first-child { width:12px;height:12px; }
+.supporter-medal { margin:auto;width:80px;height:80px;border-radius:26px;background:#1a897f;display:grid;place-items:center;position:relative;color:white; }.supporter-medal .cw-ico:first-child { width:62px;height:62px;fill:#c4f9d6; }.supporter-medal .cw-ico:last-child { position:absolute;width:34px;height:34px;color:#14514c;stroke-width:3; }
+.winter-cap { position:absolute;top:-8px;left:2px;width:62px;height:39px;background:linear-gradient(145deg,#c72b45,#f44e5f);border-radius:45px 45px 12px 12px;transform:rotate(-25deg);z-index:5;box-shadow:0 3px 5px #0003; }.winter-cap i { position:absolute;bottom:-4px;left:-3px;right:-3px;height:12px;border-radius:10px;background:#fbfdff; }.winter-cap b { position:absolute;top:-8px;right:2px;width:16px;height:16px;background:#fff;border-radius:50%;box-shadow:0 2px 6px #0003; }
+.collectible-card,.shop-card,.gift-message,.collectible-detail { position:relative;isolation:isolate;border:1px solid #ffffff3d;color:#fff;overflow:hidden;background-image:radial-gradient(ellipse at 50% 30%,#ffffff32,transparent 70%),linear-gradient(150deg,var(--gift-c1),var(--gift-c2)); }
+.collectible-card::before,.shop-card::before,.gift-message::before { content:"";position:absolute;inset:0;z-index:-1;background-image:radial-gradient(circle at 5px 5px,#fff2 1.4px,transparent 2px),radial-gradient(circle at 18px 18px,#fff1 2px,transparent 3px);background-size:27px 27px;mask-image:linear-gradient(110deg,#000,transparent 60%,#000); }
+.collectible-card { min-height:156px;aspect-ratio:auto;padding:21px 5px 9px;border-radius:16px;display:grid;justify-items:center;align-content:center;gap:4px; }
+.collectible-art { display:grid;place-items:center;height:90px; }.collectible-art img,.gift-message-art img,.shop-card img { filter:drop-shadow(0 7px 10px #0005); }
+.collectible-name { font-size:12px;font-weight:700;line-height:1.2;text-align:center;overflow-wrap:anywhere; }.collectible-card small { font-size:10px;color:#ffffffb5; }
+.collectible-number { position:absolute;top:7px;right:7px;font-size:10px;background:#17222c66;padding:3px 6px;border-radius:7px; }.collectible-pin { position:absolute;top:6px;left:6px;display:grid;place-items:center;background:#0004;border-radius:8px;width:23px;height:23px; }.collectible-pin .cw-ico { width:14px;height:14px; }
+.shop-card { min-height:169px; border-radius:17px; }.shop-name { min-height:16px; }.gift-glimmer { position:absolute;width:140%;height:100%;top:-50%;left:-20%;transform:rotate(-20deg);background:linear-gradient(transparent,#fff1,transparent);pointer-events:none;z-index:-1; }
+.gift-message { align-self:center;display:grid;justify-items:center;width:min(264px,86%);text-align:center;gap:9px;padding:15px 16px 13px;border-radius:24px;box-shadow:0 8px 24px #0003;flex:none; }
+.gift-message-tag,.gift-message-time { font-size:11px;color:#ffffffbd; }.gift-message p { white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.4; }.gift-message .btn2 { background:#11233166;color:#fff;border:1px solid #fff3;font-size:12px;min-height:34px;padding:8px; }.gift-message-art { padding:8px 0; }.note-field { background:var(--bg);border:1px solid var(--line);width:100%;border-radius:12px;padding:12px;margin:6px 0 12px;color:var(--text); }.note-field:is(textarea) { min-height:76px;resize:vertical; }
+.field-label { font-size:13px;display:block;margin:10px 0 4px;color:var(--muted); }.feature-toggle { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 4px;border-bottom:1px solid var(--line);font-size:14px; }.feature-toggle input { accent-color:var(--cyan);width:20px;height:20px; }
+.banner-sample { border-radius:16px;background:linear-gradient(160deg,#3b6577,#26404b);border:1px solid var(--line);padding:16px;margin-bottom:12px; }.banner-sample .profile-orbit { height:130px; }.mini-banner { height:62px; }
+.cover-swatches { display:flex;justify-content:space-between;gap:7px;margin:8px 0 14px; }.cover-swatches button { flex:1;height:40px;border-radius:11px;border:1px solid #fff4; }
+.session-row { display:flex;align-items:center;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);background:var(--card);color:var(--text);padding:14px 5px;text-align:left; }.session-row>.cw-ico { color:var(--muted); }.device-art .cw-ico { width:70px;height:70px;color:var(--cyan); }
+.action-menu { display:grid;gap:3px; }.action-menu button { display:flex;align-items:center;gap:12px;text-align:left;background:var(--bg);border:0;border-radius:11px;color:var(--text);padding:13px; }.action-menu button .cw-ico { width:19px;height:19px;color:var(--cyan); }.channel-hero { display:grid;justify-items:center;gap:10px;text-align:center;padding:22px;background:var(--bg);border-radius:20px; }.channel-hero p { color:var(--muted);font-size:13px; }
+.paid-reaction { display:flex;align-items:center;gap:5px;border:1px solid #e6b9594f;background:#e6b95925;color:#efc674;font-size:12px;font-weight:700;border-radius:15px;padding:5px 8px;margin:8px 0 0; }.paid-reaction .cw-ico { width:15px;height:15px; }
+.bot-action { margin-top:10px; }.bot-start-bar,.channel-readonly { flex:none;padding:12px 16px;background:var(--card);border-top:1px solid var(--line); }.channel-readonly { text-align:center;color:var(--muted);font-size:13px; }
+.bot-chat .comp [aria-label="Прикрепить файл"],.bot-chat .comp [aria-label="Голосовое сообщение"] { display:none; }
+#chat-room .room-left { cursor:pointer; }.comp { align-items:center;background:var(--bg);padding:9px 10px max(10px,env(safe-area-inset-bottom));gap:7px;border-top:1px solid var(--line); }.comp-in { border-radius:24px;background:var(--card);border:1px solid var(--line);padding:0 9px;min-height:46px; }.comp>.t-btn { border-radius:50%;color:var(--muted);width:36px;flex:none; }.send-c { border-radius:16px;width:45px;height:45px;flex:none; }
+#snow-overlay { position:absolute;inset:0;z-index:58;pointer-events:none;display:none;background-image:radial-gradient(circle,#fffA 1px,transparent 2px),radial-gradient(circle,#fff8 1.2px,transparent 2.3px),radial-gradient(circle,#fff9 1.8px,transparent 2.7px);background-size:69px 97px,123px 158px,191px 217px;animation:snow-fall 13s linear infinite; }
+body.snow-on #snow-overlay { display:block; } @keyframes snow-fall { from{background-position:0 0,0 0,0 0}to{background-position:69px 388px,-123px 474px,191px 651px} }
+@media(prefers-reduced-motion:reduce){#snow-overlay{animation:none;}}
+@media(max-width:370px){.profile-cover .p-actions { gap:4px; }.profile-cover .p-act { font-size:11px; }.orbit-collectible{width:53px;height:53px;}.collectible-card{min-height:143px;}.collectible-art{height:77px;}.collectible-art img{max-width:76px;max-height:76px;}}
+.gift-fallback { display:grid;place-items:center;position:relative;z-index:2;filter:drop-shadow(0 5px 5px #0005); }
+#peer-profile-screen .scroll { padding-bottom:40px!important; }
+#chat-room .room-left { min-width:0; }

@@ -34,7 +34,7 @@ jobs:
 
       - name: Install Capacitor
         run: |
-          npm install @capacitor/core@8.6.2 @capacitor/android@8.6.2
+          npm install @capacitor/core@8.6.2 @capacitor/android@8.6.2 @capacitor/local-notifications@latest-8
           npm install --save-dev @capacitor/cli@8.6.2
 
       - name: Sync Android project
@@ -61,11 +61,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v1.0.0-debug.10
+          tag=v1.0.0-debug.11
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; leaving its assets untouched."
             exit 0
           fi
-          cp android/app/build/outputs/apk/debug/app-debug.apk CW-Gram-v1.0.0-debug.10.apk
-          sha256sum CW-Gram-v1.0.0-debug.10.apk > SHA256SUMS.txt
-          gh release create "$tag" CW-Gram-v1.0.0-debug.10.apk SHA256SUMS.txt --target "${{ github.sha }}" --title 'CW-Gram — Debug Preview 10' --prerelease --notes 'Тестовая Android-сборка. Рейтинг и интерфейс требуют развёртывания обновлённого сервера CW-Gram; это не финальный production-релиз.'
+          cp android/app/build/outputs/apk/debug/app-debug.apk CW-Gram-v1.0.0-debug.11.apk
+          sha256sum CW-Gram-v1.0.0-debug.11.apk > SHA256SUMS.txt
+          gh release create "$tag" CW-Gram-v1.0.0-debug.11.apk SHA256SUMS.txt --target "${{ github.sha }}" --title 'CW-Gram — Debug Preview 11' --prerelease --notes 'Тестовая Android-сборка. Профили, боты, коллекционные подарки и каналы. Локальные уведомления требуют разрешения Android; полноценный удалённый push ещё требует подключения FCM. Это тестовая, не production-сборка.'
