@@ -39,3 +39,14 @@ test('legacy occupied inventory is not reassigned',()=>{
  assert.equal(m.inventory(users).find(p=>p.id==='username:orbit').status,'occupied');
  assert.ok(m.grant(users,users.b,'username:orbit').error);
 });
+test('custom collectible usernames and numbers may be issued by admin only and remain reserved',()=>{
+ const users=make();
+ assert.ok(m.usernameError(users,'@abcd'));
+ assert.ok(m.grant(users,users.a,'username:abcd',15).purchase);
+ assert.ok(m.grant(users,users.b,'username:abcd',15).error);
+ assert.ok(m.grant(users,users.a,'number:43210',20).purchase);
+ users.a.normPhone='+88845678';
+ assert.ok(m.phoneError(users,parseCwNumber('+888 43-210'),users.b));
+ assert.ok(m.grant(users,users.b,'number:43210',20).error);
+ assert.ok(m.grant(users,users.a,'number:12399',21).error);
+});
