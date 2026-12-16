@@ -74,8 +74,13 @@ function uid() {
 
 
 function createInitialDB() {
-  const ownerPass = hashSecret(process.env.OWNER_PASS || '2016');
-  const ownerCloud = hashSecret(process.env.OWNER_CLOUD_PASS || '2016');
+  const { OWNER_PASS, OWNER_CLOUD_PASS } = process.env;
+  if (!OWNER_PASS || !OWNER_CLOUD_PASS || OWNER_PASS.length < 12 ||
+      OWNER_CLOUD_PASS.length < 12 || OWNER_PASS === OWNER_CLOUD_PASS) {
+    throw new Error('Initial owner setup requires two distinct strong secrets in the environment.');
+  }
+  const ownerPass = hashSecret(OWNER_PASS);
+  const ownerCloud = hashSecret(OWNER_CLOUD_PASS);
   const ownerId = 'u_owner';
 
   const db = {
@@ -220,6 +225,10 @@ function saveDB() {
 
 // ==================== СЕРВЕР И WEBSOCKET ====================
 const app = express();
+app.disable('x-powered-by');
+app.get('/healthz', (_req, res) => {
+  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.8' });
+});
 app.use(express.json({ limit: '16mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(UPLOAD_DIR));

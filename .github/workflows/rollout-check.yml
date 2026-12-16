@@ -1,0 +1,35 @@
+name: COWIN rollout verification
+on:
+  push:
+    branches: [cowin/deploy-ui-preview]
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cwgram_test
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: cwgram_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cwgram_test -d cwgram_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://cwgram_test:local_ci_only@127.0.0.1:5432/cwgram_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --check server.js && node --check public/app.js
+      - run: node test/production-ui-smoke.cjs
