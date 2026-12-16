@@ -4,6 +4,7 @@ const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { isPrivileged, isReservedName, isReservedNumber, isText, validSecret, validAvatar, validMedia, sessionKey, migrateSessions, activeSessionByKey, activeSession, canSee, canSeeStory, canMessage, rateLimiter, REACTIONS } = require('./lib/security');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -49,7 +50,7 @@ const NFT_GIFTS = [
 
 const NFT_MODELS = ['Spectrum', 'Obsidian', 'Crimson', 'Golden', 'Cyber', 'Emerald', 'Royal'];
 const NFT_PATTERNS = ['Telegram Star', 'Fehu Rune', 'Diamond', 'Crown', 'Lightning'];
-const OWNER_NORM_PHONE = '+8888888888888';
+const OWNER_NORM_PHONE = '+88801';
 
 // ==================== КРИПТОГРАФИЯ И БД ====================
 function hashSecret(secret, salt = crypto.randomBytes(16).toString('hex')) {
@@ -74,19 +75,24 @@ function uid() {
 
 
 function createInitialDB() {
-  const ownerPass = hashSecret(process.env.OWNER_PASS || '2016');
-  const ownerCloud = hashSecret(process.env.OWNER_CLOUD_PASS || '2016');
+  if (!validSecret(process.env.OWNER_PASS) || !validSecret(process.env.OWNER_CLOUD_PASS) || process.env.OWNER_PASS === process.env.OWNER_CLOUD_PASS) {
+    throw new Error('Empty database: configure two distinct owner secrets (12+ characters) before starting.');
+  }
+  const ownerPass = hashSecret(process.env.OWNER_PASS);
+  const ownerCloud = hashSecret(process.env.OWNER_CLOUD_PASS);
   const ownerId = 'u_owner';
 
   const db = {
     users: {
       [ownerId]: {
         id: ownerId,
-        phone: '+888 888 888-88-88',
+        phone: '+888 01',
         normPhone: OWNER_NORM_PHONE,
-        firstName: 'CW',
-        lastName: 'Owner',
-        username: '',
+        firstName: 'Dev',
+        lastName: '',
+        username: '@Dev',
+        aliases: ['@owner', '@cowin', '@cowinbog'],
+        collectibleNumber: '+888 01',
         bio: '',
         birthday: '',
         address: '',
@@ -96,7 +102,7 @@ function createInitialDB() {
         passSalt: ownerPass.salt,
         cloudHash: ownerCloud.hash,
         cloudSalt: ownerCloud.salt,
-        role: 'admin',
+        role: 'owner',
         verified: true,
         premium: true,
         banned: false,
@@ -142,7 +148,7 @@ if (!process.env.DATABASE_URL) {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: process.env.DATABASE_SSL === 'disable' ? false : { rejectUnauthorized: true, ...(process.env.DATABASE_CA ? {ca: process.env.DATABASE_CA} : {}) },
   max: 5,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 15000
@@ -150,6 +156,8 @@ const pool = new Pool({
 
 let db;
 let saveQueue = Promise.resolve();
+let storageFailure = null;
+pool.on('error', err => { storageFailure = err; console.error('PostgreSQL connection error:', err.message); });
 
 async function initDB() {
   await pool.query(`
@@ -175,7 +183,7 @@ async function initDB() {
       try {
         localData = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
       } catch (err) {
-        console.error('Не удалось прочитать локальную БД:', err.message);
+        throw new Error('Cannot read existing local database; refusing to initialize a replacement.', {cause: err});
       }
     }
 
@@ -195,6 +203,8 @@ async function initDB() {
   if (!db || !db.users || !db.sessions || !db.chats) {
     throw new Error('Структура базы данных некорректна');
   }
+  for (const user of Object.values(db.users)) user.online = false;
+  if (migrateSessions(db)) { await saveDB(); if (storageFailure) throw new Error('Unable to migrate existing sessions'); }
 }
 
 function saveDB() {
@@ -212,7 +222,8 @@ function saveDB() {
       [snapshot]
     ))
     .catch(err => {
-      console.error('Ошибка сохранения Neon:', err.message);
+      storageFailure = err;
+      console.error('Ошибка сохранения PostgreSQL:', err.message);
     });
 
   return saveQueue;
@@ -220,21 +231,61 @@ function saveDB() {
 
 // ==================== СЕРВЕР И WEBSOCKET ====================
 const app = express();
-app.use(express.json({ limit: '16mb' }));
+app.disable('x-powered-by');
+const authLimit = rateLimiter({limit: 12, windowMs: 60000});
+const apiLimit = rateLimiter({limit: 240, windowMs: 60000});
+const accountLimit = rateLimiter({limit: 10, windowMs: 600000});
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('X-Frame-Options', 'DENY');
+  next();
+});
+app.get('/healthz', (req, res) => res.status(storageFailure ? 503 : 200).json({ok: !storageFailure}));
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (storageFailure) return res.status(503).json({error: 'Хранилище недоступно'});
+  if (!apiLimit(req.ip) || (['/auth/login', '/auth/register'].includes(req.path) && !authLimit(req.ip))) {
+    res.set('Retry-After', '60');
+    return res.status(429).json({error: 'Слишком много запросов. Повторите позже.'});
+  }
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('Sec-Fetch-Site') === 'cross-site') return res.status(403).json({error: 'Недопустимый источник запроса'});
+  const send = res.json.bind(res);
+  res.json = (value) => {
+    const pending = saveQueue;
+    pending.then(() => {
+      if (res.headersSent) return;
+      if (storageFailure) { res.status(503); send({error: 'Не удалось сохранить данные'}); }
+      else send(value);
+    });
+    return res;
+  };
+  next();
+});
+app.use(express.json({ limit: '18mb' }));
+app.use('/api', (req, res, next) => {
+  const segments = req.path.split('/');
+  if (segments.some(s => ['__proto__', 'prototype', 'constructor'].includes(s)) || (req.body && (typeof req.body !== 'object' || Array.isArray(req.body)))) return res.status(400).json({error:'Некорректный запрос'});
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', express.static(UPLOAD_DIR));
+app.use('/uploads', express.static(UPLOAD_DIR, { dotfiles: 'deny', index: false, setHeaders: res => res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox") }));
 
 const server = http.createServer(app);
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocket.Server({ server, maxPayload: 64 * 1024 });
 const socketsByUser = new Map();
 
 function pushToUser(userId, event, payload) {
   const set = socketsByUser.get(userId);
   if (!set) return;
   const msg = JSON.stringify({ event, payload });
-  for (const ws of set) {
-    if (ws.readyState === WebSocket.OPEN) ws.send(msg);
-  }
+  queueMicrotask(() => saveQueue.then(() => {
+    if (storageFailure) return;
+    for (const ws of set) {
+      if (!activeSessionByKey(db, ws.sessionToken)) { ws.close(4001, 'Unauthorized'); continue; }
+      if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 1024 * 1024) ws.send(msg);
+    }
+  }));
 }
 
 function pushToChat(chat, event, payload, excludeUserId = null) {
@@ -246,12 +297,16 @@ function pushToChat(chat, event, payload, excludeUserId = null) {
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   const token = url.searchParams.get('token');
-  const sess = token && db.sessions[token];
+  const sess = activeSession(db, token);
   if (!sess || !db.users[sess.userId] || db.users[sess.userId].banned) {
     ws.close(4001, 'Unauthorized');
     return;
   }
 
+  ws.sessionToken = sessionKey(token);
+  ws.alive = true;
+  ws.on('pong', () => { ws.alive = true; });
+  const wsLimit = rateLimiter({limit: 90, windowMs: 60000});
   const userId = sess.userId;
   if (!socketsByUser.has(userId)) socketsByUser.set(userId, new Set());
   socketsByUser.get(userId).add(ws);
@@ -260,10 +315,12 @@ wss.on('connection', (ws, req) => {
   saveDB();
 
   for (const c of Object.values(db.chats)) {
-    if (c.members.includes(userId)) pushToChat(c, 'presence', { userId, online: true, lastSeen: Date.now() }, userId);
+    if (c.members.includes(userId)) for (const id of c.members) if (id !== userId && canSee(db.users[userId], id, 'lastSeen')) pushToUser(id, 'presence', {userId, online:true, lastSeen:Date.now()});
   }
 
   ws.on('message', raw => {
+    if (!activeSession(db, token)) { ws.close(4001, 'Unauthorized'); return; }
+    if (!wsLimit(userId)) return;
     try {
       const { event, payload } = JSON.parse(raw);
       if (event === 'typing' && payload?.chatId) {
@@ -272,7 +329,7 @@ wss.on('connection', (ws, req) => {
           pushToChat(chat, 'typing', { chatId: chat.id, userId, isTyping: !!payload.isTyping }, userId);
         }
       }
-      if (event === 'call:signal' && payload?.toId) {
+      if (event === 'call:signal' && payload?.toId && canMessage(db.users[userId], db.users[payload.toId])) {
         pushToUser(payload.toId, 'call:signal', { ...payload, fromId: userId });
       }
     } catch {}
@@ -289,7 +346,7 @@ wss.on('connection', (ws, req) => {
           db.users[userId].lastSeen = Date.now();
           saveDB();
           for (const c of Object.values(db.chats)) {
-            if (c.members.includes(userId)) pushToChat(c, 'presence', { userId, online: false, lastSeen: db.users[userId].lastSeen }, userId);
+            if (c.members.includes(userId)) for (const id of c.members) if (id !== userId && canSee(db.users[userId], id, 'lastSeen')) pushToUser(id, 'presence', {userId, online:false, lastSeen:db.users[userId].lastSeen});
           }
         }
       }
@@ -297,38 +354,44 @@ wss.on('connection', (ws, req) => {
   });
 });
 
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.alive || !activeSessionByKey(db, ws.sessionToken) || storageFailure) { ws.terminate(); continue; }
+    ws.alive = false;
+    ws.ping();
+  }
+}, 30000);
+heartbeat.unref();
+wss.on('close', () => clearInterval(heartbeat));
+
 // ==================== MIDDLEWARE & ФИЛЬТРЫ ПРИВАТНОСТИ ====================
 function requireAuth(req, res, next) {
   const hdr = req.headers.authorization || '';
   const token = hdr.startsWith('Bearer ') ? hdr.slice(7) : null;
-  const sess = token && db.sessions[token];
+  const sess = activeSession(db, token);
   if (!sess || !db.users[sess.userId]) return res.status(401).json({ error: 'Требуется авторизация' });
   const user = db.users[sess.userId];
   if (user.banned) return res.status(403).json({ error: 'Аккаунт заблокирован' });
   sess.lastActive = Date.now();
   req.user = user;
-  req.token = token;
+  req.token = sessionKey(token);
   next();
 }
 
 function requireAdmin(req, res, next) {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Доступ запрещён' });
+  if (!isPrivileged(req.user)) return res.status(403).json({ error: 'Доступ запрещён' });
   next();
 }
 
 function canSeePrivacy(target, viewerId, field) {
-  if (!viewerId || target.id === viewerId) return true;
-  const rule = target.privacy?.[field] || 'everybody';
-  if (rule === 'everybody') return true;
-  if (rule === 'contacts') return target.contacts.includes(viewerId);
-  return false;
+  return canSee(target, viewerId, field);
 }
 
 function sanitizeSelf(u) {
   return {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName,
     username: u.username, bio: u.bio, birthday: u.birthday, address: u.address,
-    avatar: u.avatar, color: u.color, isAdmin: u.role === 'admin',
+    avatar: u.avatar, color: u.color, isAdmin: isPrivileged(u), role: u.role, aliases: u.aliases || [], collectibleNumber: u.collectibleNumber || null,
     verified: u.verified, premium: u.premium, stars: u.stars, ton: u.ton,
     starHistory: u.starHistory || [], contacts: u.contacts || [], blocked: u.blocked || [],
     privacy: u.privacy, settings: u.settings, online: u.online, lastSeen: u.lastSeen
@@ -351,7 +414,7 @@ function sanitizePublicUser(u, viewerId) {
     premium: u.premium,
     phone: canSeePrivacy(u, viewerId, 'phone') ? u.phone : null,
     birthday: canSeePrivacy(u, viewerId, 'birthday') ? u.birthday : null,
-    address: u.address,
+    address: canSeePrivacy(u, viewerId, 'birthday') ? u.address : null,
     online: showLast ? u.online : false,
     lastSeen: showLast ? u.lastSeen : null,
     giftsHidden: !showGifts,
@@ -363,16 +426,16 @@ function sanitizePublicUser(u, viewerId) {
 app.post('/api/auth/register', (req, res) => {
   const { phone, firstName, lastName = '', username = '', bio = '', avatar = null, password, cloudPassword } = req.body;
   const norm = normPhone(phone);
-  if (!norm || !firstName?.trim() || !password || !cloudPassword) {
-    return res.status(400).json({ error: 'Заполните номер, имя, пароль и облачный пароль' });
+  if (!isText(phone, 40, 1) || !/^\+\d{7,15}$/.test(norm) || !isText(firstName, 80, 1) || !isText(lastName, 80) || !isText(username, 40) || !isText(bio, 500) || !validAvatar(avatar) || !validSecret(password) || !validSecret(cloudPassword) || password === cloudPassword) {
+    return res.status(400).json({ error: 'Укажите корректные данные и два разных пароля (от 12 символов)' });
   }
-  if (Object.values(db.users).some(u => u.normPhone === norm)) {
+  if (isReservedNumber(norm) || Object.values(db.users).some(u => u.normPhone === norm)) {
     return res.status(409).json({ error: 'Этот номер уже зарегистрирован' });
   }
   let cleanUser = String(username || '').trim();
   if (cleanUser) {
     if (!cleanUser.startsWith('@')) cleanUser = '@' + cleanUser;
-    if (Object.values(db.users).some(u => u.username.toLowerCase() === cleanUser.toLowerCase())) {
+    if (isReservedName(cleanUser) || !/^@[A-Za-z0-9_]{3,32}$/.test(cleanUser) || Object.values(db.users).some(u => (u.username || '').toLowerCase() === cleanUser.toLowerCase())) {
       return res.status(409).json({ error: 'Это имя пользователя уже занято' });
     }
   }
@@ -381,12 +444,12 @@ app.post('/api/auth/register', (req, res) => {
   const c = hashSecret(cloudPassword);
   const id = 'u_' + uid().slice(0, 8);
   const user = {
-    id, phone: phone.trim(), normPhone: norm, firstName: firstName.trim(), lastName: lastName.trim(),
+    id, phone: norm, normPhone: norm, firstName: firstName.trim(), lastName: lastName.trim(),
     username: cleanUser, bio: bio.trim(), birthday: '', address: '', avatar, color: '#45c4cc',
     passHash: p.hash, passSalt: p.salt, cloudHash: c.hash, cloudSalt: c.salt,
     role: 'user', verified: false, premium: false, banned: false, stars: 0, ton: 0,
     starHistory: [], contacts: [], blocked: [], online: false, lastSeen: Date.now(),
-    privacy: { phone: 'everybody', lastSeen: 'everybody', birthday: 'everybody', groups: 'everybody', messages: 'everybody', gifts: 'everybody' },
+    privacy: { phone: 'contacts', lastSeen: 'contacts', birthday: 'contacts', groups: 'contacts', messages: 'everybody', gifts: 'contacts' },
     settings: { theme: 'dark', fontSize: 15, language: 'ru', autoDownload: true, notifications: true }
   };
   db.users[id] = user;
@@ -398,7 +461,7 @@ app.post('/api/auth/register', (req, res) => {
   };
 
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[token] = { userId: id, device: req.headers['user-agent']?.slice(0, 60) || 'Web', createdAt: Date.now(), lastActive: Date.now() };
+  db.sessions[sessionKey(token)] = { userId: id, device: req.headers['user-agent']?.slice(0, 60) || 'Web', createdAt: Date.now(), lastActive: Date.now() };
   saveDB();
   res.json({ token, user: sanitizeSelf(user) });
 });
@@ -406,17 +469,19 @@ app.post('/api/auth/register', (req, res) => {
 app.post('/api/auth/login', (req, res) => {
   const { phone, password, cloudPassword } = req.body;
   const norm = normPhone(phone);
+  if (!isText(phone, 40, 1) || !isText(password, 256, 1) || !isText(cloudPassword, 256, 1)) return res.status(400).json({error: 'Некорректные данные'});
+  if (!accountLimit(norm)) return res.status(429).json({error: 'Слишком много попыток входа'});
   const user = Object.values(db.users).find(u => u.normPhone === norm);
-  if (!user) return res.status(404).json({ error: 'Аккаунт не найден' });
+  if (!user) return res.status(401).json({ error: 'Неверные данные входа' });
   if (user.banned) return res.status(403).json({ error: 'Аккаунт заблокирован' });
   if (!verifySecret(password || '', user.passSalt, user.passHash)) {
-    return res.status(401).json({ error: 'Неверный пароль' });
+    return res.status(401).json({ error: 'Неверные данные входа' });
   }
   if (!verifySecret(cloudPassword || '', user.cloudSalt, user.cloudHash)) {
-    return res.status(401).json({ error: 'Неверный облачный пароль' });
+    return res.status(401).json({ error: 'Неверные данные входа' });
   }
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[token] = { userId: user.id, device: req.headers['user-agent']?.slice(0, 60) || 'Web', createdAt: Date.now(), lastActive: Date.now() };
+  db.sessions[sessionKey(token)] = { userId: user.id, device: req.headers['user-agent']?.slice(0, 60) || 'Web', createdAt: Date.now(), lastActive: Date.now() };
   saveDB();
   res.json({ token, user: sanitizeSelf(user) });
 });
@@ -424,6 +489,7 @@ app.post('/api/auth/login', (req, res) => {
 app.post('/api/auth/logout', requireAuth, (req, res) => {
   delete db.sessions[req.token];
   saveDB();
+  for (const ws of socketsByUser.get(req.user.id) || []) if (ws.sessionToken === req.token) ws.close(4001, 'Unauthorized');
   res.json({ ok: true });
 });
 
@@ -433,9 +499,18 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 
 app.get('/api/auth/sessions', requireAuth, (req, res) => {
   const list = Object.entries(db.sessions)
-    .filter(([, s]) => s.userId === req.user.id)
-    .map(([t, s]) => ({ id: t.slice(0, 12), current: t === req.token, device: s.device, lastActive: s.lastActive }));
+    .filter(([t, s]) => s.userId === req.user.id && activeSessionByKey(db, t))
+    .map(([t, s]) => ({ id: t.slice(2, 26), current: t === req.token, device: s.device, lastActive: s.lastActive }));
   res.json({ sessions: list });
+});
+
+app.delete('/api/auth/sessions/:id', requireAuth, (req, res) => {
+  const found = Object.entries(db.sessions).find(([t, s]) => t.slice(2, 26) === req.params.id && s.userId === req.user.id);
+  if (!found) return res.status(404).json({error: 'Сессия не найдена'});
+  delete db.sessions[found[0]];
+  saveDB();
+  for (const ws of socketsByUser.get(req.user.id) || []) if (ws.sessionToken === found[0]) ws.close(4001, 'Unauthorized');
+  res.json({ok: true});
 });
 
 // ==================== ЗАГРУЗКА МЕДИАФАЙЛОВ ====================
@@ -443,6 +518,7 @@ app.post('/api/upload', requireAuth, (req, res) => {
   const { dataUrl, fileName = 'file' } = req.body;
   const m = String(dataUrl || '').match(/^data:([\w/+.-]+);base64,(.+)$/);
   if (!m) return res.status(400).json({ error: 'Некорректный формат файла' });
+  if (!isText(fileName, 255, 1) || !/^[A-Za-z0-9+/]+={0,2}$/.test(m[2])) return res.status(400).json({error: 'Некорректный файл'});
   const mime = m[1];
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 12 * 1024 * 1024) return res.status(413).json({ error: 'Файл больше 12 МБ' });
@@ -457,16 +533,18 @@ app.post('/api/upload', requireAuth, (req, res) => {
 app.patch('/api/profile', requireAuth, (req, res) => {
   const u = req.user;
   const { firstName, lastName, username, bio, birthday, address, avatar } = req.body;
-  if (firstName !== undefined && firstName.trim()) u.firstName = firstName.trim();
-  if (lastName !== undefined) u.lastName = lastName.trim();
+  if ([[firstName,80],[lastName,80],[username,40],[bio,500],[birthday,32],[address,250]].some(([v,max]) => v !== undefined && !isText(v,max)) || (avatar !== undefined && !validAvatar(avatar))) return res.status(400).json({error:'Некорректные данные профиля'});
+
   if (username !== undefined) {
     let un = username.trim();
     if (un && !un.startsWith('@')) un = '@' + un;
-    if (un && Object.values(db.users).some(x => x.id !== u.id && x.username.toLowerCase() === un.toLowerCase())) {
+    if (un && ((u.id !== 'u_owner' && u.role !== 'owner' && isReservedName(un)) || !/^@[A-Za-z0-9_]{3,32}$/.test(un) || Object.values(db.users).some(x => x.id !== u.id && (x.username || '').toLowerCase() === un.toLowerCase()))) {
       return res.status(409).json({ error: 'Юзернейм занят' });
     }
     u.username = un;
   }
+  if (firstName !== undefined && firstName.trim()) u.firstName = firstName.trim();
+  if (lastName !== undefined) u.lastName = lastName.trim();
   if (bio !== undefined) u.bio = bio.trim();
   if (birthday !== undefined) u.birthday = birthday.trim();
   if (address !== undefined) u.address = address.trim();
@@ -478,6 +556,7 @@ app.patch('/api/profile', requireAuth, (req, res) => {
 app.patch('/api/profile/security', requireAuth, (req, res) => {
   const u = req.user;
   const { currentPassword, newPassword, newCloudPassword, newPhone } = req.body;
+  if (!isText(currentPassword, 256, 1) || (newPassword && !validSecret(newPassword)) || (newCloudPassword && !validSecret(newCloudPassword)) || (newPhone && (!isText(newPhone, 40, 1) || !/^\+\d{7,15}$/.test(normPhone(newPhone)) || isReservedNumber(normPhone(newPhone)) || Object.values(db.users).some(x => x.id !== u.id && x.normPhone === normPhone(newPhone))))) return res.status(400).json({error:'Некорректные данные безопасности'});
   if (!verifySecret(currentPassword || '', u.passSalt, u.passHash)) {
     return res.status(401).json({ error: 'Текущий пароль неверен' });
   }
@@ -494,19 +573,27 @@ app.patch('/api/profile/security', requireAuth, (req, res) => {
     if (!n || Object.values(db.users).some(x => x.id !== u.id && x.normPhone === n)) {
       return res.status(409).json({ error: 'Номер некорректен или занят' });
     }
-    u.phone = newPhone.trim(); u.normPhone = n;
+    u.phone = n; u.normPhone = n;
+  }
+  if (newPassword || newCloudPassword || newPhone) {
+    for (const [t, session] of Object.entries(db.sessions)) if (session.userId === u.id && t !== req.token) delete db.sessions[t];
+    for (const ws of socketsByUser.get(u.id) || []) if (ws.sessionToken !== req.token) ws.close(4001, 'Unauthorized');
   }
   saveDB();
   res.json({ user: sanitizeSelf(u) });
 });
 
 app.patch('/api/profile/privacy', requireAuth, (req, res) => {
+  const fields = ['phone','lastSeen','birthday','groups','messages','gifts'];
+  if (Object.entries(req.body || {}).some(([k,v]) => !fields.includes(k) || !['everybody','contacts','nobody'].includes(v))) return res.status(400).json({error:'Недопустимая настройка приватности'});
   Object.assign(req.user.privacy, req.body || {});
   saveDB();
   res.json({ privacy: req.user.privacy });
 });
 
 app.patch('/api/profile/settings', requireAuth, (req, res) => {
+  const validators = {theme: v => ['dark','light'].includes(v), fontSize: v => Number.isInteger(v) && v >= 12 && v <= 22, language: v => ['ru','en'].includes(v), autoDownload:v => typeof v === 'boolean', notifications:v => typeof v === 'boolean'};
+  if (Object.entries(req.body || {}).some(([k,v]) => !Object.hasOwn(validators,k) || !validators[k](v))) return res.status(400).json({error:'Некорректная настройка'});
   Object.assign(req.user.settings, req.body || {});
   saveDB();
   res.json({ settings: req.user.settings });
@@ -514,12 +601,12 @@ app.patch('/api/profile/settings', requireAuth, (req, res) => {
 
 // ==================== ПОЛЬЗОВАТЕЛИ, КОНТАКТЫ, БЛОКИРОВКИ ====================
 app.get('/api/users/:id', requireAuth, (req, res) => {
-  const target = db.users[req.params.id];
+  const target = Object.hasOwn(db.users, req.params.id) ? db.users[req.params.id] : null;
   if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
   const sharedChats = Object.values(db.chats)
     .filter(c => (c.type === 'group' || c.type === 'channel') && c.members.includes(req.user.id) && c.members.includes(target.id))
     .map(c => ({ id: c.id, title: c.title, type: c.type, membersCount: c.members.length }));
-  const ownedChannel = Object.values(db.chats).find(c => c.type === 'channel' && c.ownerId === target.id);
+  const ownedChannel = Object.values(db.chats).find(c => c.type === 'channel' && c.ownerId === target.id && (c.isPublic || c.members.includes(req.user.id)));
   res.json({
     user: sanitizePublicUser(target, req.user.id),
     isContact: req.user.contacts.includes(target.id),
@@ -540,7 +627,7 @@ app.post('/api/contacts', requireAuth, (req, res) => {
   const q = String(query || '').trim();
   const norm = normPhone(q);
   const found = Object.values(db.users).find(u =>
-    u.id !== req.user.id && (u.id === q || (norm && u.normPhone === norm) || (u.username && u.username.toLowerCase() === (q.startsWith('@') ? q : '@' + q).toLowerCase()))
+    u.id !== req.user.id && (u.id === q || (norm && u.normPhone === norm && canSeePrivacy(u, req.user.id, 'phone')) || ([u.username, ...(u.aliases || [])].some(name => name && name.toLowerCase() === (q.startsWith('@') ? q : '@' + q).toLowerCase())))
   );
   if (!found) return res.status(404).json({ error: 'Пользователь не найден в CW-Gram' });
   if (!req.user.contacts.includes(found.id)) req.user.contacts.push(found.id);
@@ -556,6 +643,7 @@ app.delete('/api/contacts/:id', requireAuth, (req, res) => {
 
 app.post('/api/users/:id/block', requireAuth, (req, res) => {
   const tid = req.params.id;
+  if (!Object.hasOwn(db.users, tid) || tid === req.user.id) return res.status(404).json({error:'Пользователь не найден'});
   if (req.user.blocked.includes(tid)) req.user.blocked = req.user.blocked.filter(x => x !== tid);
   else req.user.blocked.push(tid);
   saveDB();
@@ -573,7 +661,7 @@ app.get('/api/search', requireAuth, (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   if (!q) return res.json({ users: [], chats: [], messages: [] });
   const users = Object.values(db.users)
-    .filter(u => u.id !== req.user.id && !u.banned && (`${u.firstName} ${u.lastName} ${u.username}`).toLowerCase().includes(q))
+    .filter(u => u.id !== req.user.id && !u.banned && (`${u.firstName} ${u.lastName} ${u.username} ${(u.aliases || []).join(' ')}`).toLowerCase().includes(q))
     .slice(0, 15)
     .map(u => sanitizePublicUser(u, req.user.id));
 
@@ -614,7 +702,7 @@ function formatChatForUser(c, userId) {
   const visibleMsgs = c.messages.filter(m => !m.deletedForAll && !(m.deletedFor || []).includes(userId));
   return {
     id: c.id, type: c.type, title, description: c.description, avatar, color,
-    isPublic: c.isPublic, inviteCode: c.inviteCode, ownerId: c.ownerId, admins: c.admins,
+    isPublic: c.isPublic, inviteCode: c.admins.includes(userId) ? c.inviteCode : null, ownerId: c.ownerId, admins: c.admins,
     members: c.members.map(id => db.users[id] ? { id, name: `${db.users[id].firstName} ${db.users[id].lastName}`.trim(), avatar: db.users[id].avatar } : null).filter(Boolean),
     peer, pinnedMessageId: c.pinnedMessageId,
     muted: (c.mutedBy || []).includes(userId),
@@ -635,7 +723,7 @@ app.get('/api/chats', requireAuth, (req, res) => {
 app.post('/api/chats/dm', requireAuth, (req, res) => {
   const peer = db.users[req.body.peerId];
   if (!peer) return res.status(404).json({ error: 'Пользователь не найден' });
-  if (peer.blocked.includes(req.user.id) || !canSeePrivacy(peer, req.user.id, 'messages')) {
+  if (peer.id === req.user.id || !canMessage(req.user, peer)) {
     return res.status(403).json({ error: 'Пользователь ограничил получение сообщений' });
   }
   let chat = Object.values(db.chats).find(c => c.type === 'dm' && c.members.includes(req.user.id) && c.members.includes(peer.id));
@@ -654,10 +742,10 @@ app.post('/api/chats/dm', requireAuth, (req, res) => {
 
 app.post('/api/chats/create', requireAuth, (req, res) => {
   const { type, title, description = '', isPublic = true, avatar = null, memberIds = [] } = req.body;
-  if (!['group', 'channel'].includes(type) || !title?.trim()) {
+  if (!['group', 'channel'].includes(type) || !isText(title, 100, 1) || !isText(description, 1000) || !Array.isArray(memberIds) || memberIds.length > 200 || !validAvatar(avatar)) {
     return res.status(400).json({ error: 'Укажите название' });
   }
-  const members = Array.from(new Set([req.user.id, ...memberIds.filter(id => db.users[id] && canSeePrivacy(db.users[id], req.user.id, 'groups'))]));
+  const members = Array.from(new Set([req.user.id, ...memberIds.filter(id => db.users[id] && !req.user.blocked.includes(id) && canSeePrivacy(db.users[id], req.user.id, 'groups'))]));
   const chat = {
     id: `${type}_${uid().slice(0, 8)}`, type, title: title.trim(), description: description.trim(),
     avatar, color: '#45c4cc', isPublic: !!isPublic, inviteCode: crypto.randomBytes(5).toString('hex'),
@@ -667,13 +755,13 @@ app.post('/api/chats/create', requireAuth, (req, res) => {
   };
   db.chats[chat.id] = chat;
   saveDB();
-  pushToChat(chat, 'chat:new', formatChatForUser(chat, req.user.id), req.user.id);
+  for (const id of chat.members) if (id !== req.user.id) pushToUser(id, 'chat:new', formatChatForUser(chat, id));
   res.json({ chat: formatChatForUser(chat, req.user.id) });
 });
 
 app.post('/api/chats/:id/join', requireAuth, (req, res) => {
   const chat = db.chats[req.params.id] || Object.values(db.chats).find(c => c.inviteCode === req.params.id);
-  if (!chat || (!chat.isPublic && chat.inviteCode !== req.body.inviteCode)) {
+  if (!chat || !['group','channel'].includes(chat.type) || (!chat.isPublic && !chat.members.includes(req.user.id) && (!chat.inviteCode || (chat.inviteCode !== req.body.inviteCode && chat.inviteCode !== req.params.id)))) {
     return res.status(404).json({ error: 'Чат недоступен' });
   }
   if (!chat.members.includes(req.user.id)) chat.members.push(req.user.id);
@@ -711,6 +799,8 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
   if (chat.type === 'channel' && !chat.admins.includes(req.user.id)) return res.status(403).json({ error: 'Писать в канал могут только админы' });
 
   const { type = 'text', text = '', mediaUrl = null, fileName = null, duration = null, replyToId = null, forwardedFrom = null } = req.body;
+  if (chat.type === 'dm' && !canMessage(req.user, db.users[chat.members.find(id => id !== req.user.id)])) return res.status(403).json({error:'Пользователь ограничил получение сообщений'});
+  if (!['text','photo','video','voice','file','sticker','audio'].includes(type) || !isText(text, 12000) || !validMedia(mediaUrl) || (fileName !== null && !isText(fileName, 255)) || (!text.trim() && !mediaUrl)) return res.status(400).json({error:'Некорректное сообщение'});
   const msg = {
     id: uid(), senderId: req.user.id, type, text: String(text), mediaUrl, fileName, duration,
     replyToId, forwardedFrom, edited: false, deletedFor: [], deletedForAll: false,
@@ -728,7 +818,7 @@ app.post('/api/chats/:id/messages', requireAuth, (req, res) => {
 app.patch('/api/chats/:id/messages/:mid', requireAuth, (req, res) => {
   const chat = db.chats[req.params.id];
   const msg = chat?.messages.find(m => m.id === req.params.mid);
-  if (!msg || msg.senderId !== req.user.id) return res.status(403).json({ error: 'Нельзя редактировать' });
+  if (!msg || !chat.members.includes(req.user.id) || msg.deletedForAll || msg.senderId !== req.user.id || !isText(req.body.text, 12000, 1)) return res.status(403).json({ error: 'Нельзя редактировать' });
   msg.text = String(req.body.text || '');
   msg.edited = true;
   saveDB();
@@ -753,6 +843,7 @@ app.post('/api/chats/:id/messages/:mid/react', requireAuth, (req, res) => {
   const msg = chat?.messages.find(m => m.id === req.params.mid);
   if (!msg || !chat.members.includes(req.user.id)) return res.status(404).json({ error: 'Не найдено' });
   const emoji = String(req.body.emoji || '❤️');
+  if (msg.deletedForAll || !REACTIONS.has(emoji)) return res.status(400).json({error:'Недопустимая реакция'});
   msg.reactions[emoji] = msg.reactions[emoji] || [];
   if (msg.reactions[emoji].includes(req.user.id)) {
     msg.reactions[emoji] = msg.reactions[emoji].filter(id => id !== req.user.id);
@@ -768,6 +859,8 @@ app.post('/api/chats/:id/messages/:mid/react', requireAuth, (req, res) => {
 app.post('/api/chats/:id/pin', requireAuth, (req, res) => {
   const chat = db.chats[req.params.id];
   if (!chat || !chat.members.includes(req.user.id)) return res.status(404).json({ error: 'Не найдено' });
+  if (['group','channel'].includes(chat.type) && !chat.admins.includes(req.user.id)) return res.status(403).json({error:'Требуются права администратора чата'});
+  if (req.body.msgId && !chat.messages.some(m => m.id === req.body.msgId && !m.deletedForAll)) return res.status(404).json({error:'Сообщение не найдено'});
   chat.pinnedMessageId = req.body.msgId || null;
   saveDB();
   pushToChat(chat, 'chat:pin', { chatId: chat.id, pinnedMessageId: chat.pinnedMessageId });
@@ -778,16 +871,17 @@ app.post('/api/chats/:id/pin', requireAuth, (req, res) => {
 app.get('/api/stories', requireAuth, (req, res) => {
   const now = Date.now();
   const active = db.stories
-    .filter(s => s.expiresAt > now || s.savedToProfile)
+    .filter(s => canSeeStory(s, db.users, req.user.id, now))
     .map(s => {
       const author = db.users[s.userId];
-      return { ...s, authorName: author ? `${author.firstName} ${author.lastName}`.trim() : 'User', authorAvatar: author?.avatar || null };
+      return { ...s, viewerCount: s.viewers.length, viewers: s.userId === req.user.id ? s.viewers : s.viewers.filter(id => id === req.user.id), authorName: author ? `${author.firstName} ${author.lastName}`.trim() : 'User', authorAvatar: author?.avatar || null };
     });
   res.json({ stories: active });
 });
 
 app.post('/api/stories', requireAuth, (req, res) => {
   const { type = 'text', text = '', mediaUrl = null, privacy = 'everybody', savedToProfile = false } = req.body;
+  if (!['everybody','contacts','nobody'].includes(privacy) || !['text','photo','video'].includes(type) || !isText(text, 2000) || !validMedia(mediaUrl) || (!text.trim() && !mediaUrl)) return res.status(400).json({error:'Некорректная история'});
   const story = {
     id: uid(), userId: req.user.id, type, text: String(text), mediaUrl, privacy, savedToProfile: !!savedToProfile,
     viewers: [req.user.id], reactions: {}, createdAt: Date.now(), expiresAt: Date.now() + 24 * 3600 * 1000
@@ -799,7 +893,7 @@ app.post('/api/stories', requireAuth, (req, res) => {
 
 app.post('/api/stories/:id/view', requireAuth, (req, res) => {
   const s = db.stories.find(x => x.id === req.params.id);
-  if (!s) return res.status(404).json({ error: 'Не найдено' });
+  if (!s || !canSeeStory(s, db.users, req.user.id)) return res.status(404).json({ error: 'Не найдено' });
   if (!s.viewers.includes(req.user.id)) s.viewers.push(req.user.id);
   saveDB();
   res.json({ viewers: s.viewers.length });
@@ -916,7 +1010,9 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
 
 app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   const { targetUserId, action, amount, giftKind, giftKey, giftNum } = req.body;
+  if (!['stars','ton','verified','premium','ban','gift'].includes(action)) return res.status(400).json({error:'Неизвестное действие'});
   const target = db.users[targetUserId];
+  if (target && isPrivileged(target) && req.user.role !== 'owner' && target.id !== req.user.id) return res.status(403).json({error:'Недостаточно прав'});
   if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
 
   if (action === 'stars') {
@@ -930,7 +1026,7 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   } else if (action === 'premium') {
     target.premium = !target.premium;
   } else if (action === 'ban') {
-    if (target.role === 'admin') return res.status(400).json({ error: 'Нельзя заблокировать администратора' });
+    if (isPrivileged(target)) return res.status(400).json({ error: 'Нельзя заблокировать администратора' });
     target.banned = !target.banned;
   } else if (action === 'gift') {
     const tpl = giftKind === 'nft' ? NFT_GIFTS.find(x => x.slug === giftKey) : REGULAR_GIFTS.find(x => x.id === giftKey);
@@ -952,7 +1048,7 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
 
 app.post('/api/admin/broadcast', requireAuth, requireAdmin, (req, res) => {
   const text = String(req.body.text || '').trim();
-  if (!text) return res.status(400).json({ error: 'Пустое сообщение' });
+  if (!text || text.length > 12000) return res.status(400).json({ error: 'Некорректное сообщение' });
   for (const chat of Object.values(db.chats)) {
     const msg = { id: uid(), senderId: req.user.id, type: 'text', text, reactions: {}, readBy: [req.user.id], views: 1, createdAt: Date.now() };
     chat.messages.push(msg);
@@ -963,6 +1059,12 @@ app.post('/api/admin/broadcast', requireAuth, requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  console.error('API error:', err.name);
+  res.status(err.status === 413 ? 413 : err.status === 400 ? 400 : 500).json({error: 'Не удалось обработать запрос'});
+});
 
 initDB()
   .then(() => {
