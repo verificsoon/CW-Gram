@@ -33,8 +33,8 @@ async function api(method, path, body, token, status=200) {
 (async()=>{
   try {
     await start();
-    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.11');
-    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.11/);
+    assert.equal((await api('GET','/healthz')).version,'1.0.0-market.1');
+    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-market\.1/);
     for(const file of ['/styles.css','/app.js']) assert.equal((await fetch(base+file)).status,200);
     await api('GET','/api/chats',null,null,401);
     const creds = n => ({phone:'+888 12-34'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
@@ -43,11 +43,29 @@ async function api(method, path, body, token, status=200) {
     const bob=await api('POST','/api/auth/register',b);
     await api('POST','/api/auth/register',{...a,username:'different',phone:'+88812341'},null,409);
     await api('POST','/api/auth/register',{...a,phone:'+15551234567'},null,400);
+    await api('POST','/api/auth/register',{...a,username:'short',phone:'+888 88-888'},null,409);
+    await api('POST','/api/auth/register',{...a,username:'void',phone:'+888 47-981'},null,409);
+    await api('POST','/api/auth/register',{...a,username:'abcd',phone:'+888 47-981'},null,409);
+    await api('PATCH','/api/profile',{username:'orbit'},alice.token,409);
+    await api('PATCH','/api/profile',{username:'test'},alice.token,409);
+    await api('PATCH','/api/profile/security',{currentPassword:a.password,newPhone:'+888 88-888'},alice.token,409);
     const login=await api('POST','/api/auth/login',a);
     assert.equal((await api('GET','/api/auth/me',null,login.token)).user.id,alice.user.id);
     assert.equal((await api('GET','/api/auth/sessions',null,login.token)).sessions.length,2);
     await api('GET','/api/admin/overview',null,login.token,403);
     const owner=await api('POST','/api/auth/login',{phone:'+8888888888888',password:env.OWNER_PASS,cloudPassword:env.OWNER_CLOUD_PASS});
+    const marketGrant={targetUserId:alice.user.id,productId:'username:void',paid:true};
+    const inventory=()=>api('GET','/api/market/inventory');
+    assert.equal((await inventory()).items.find(p=>p.id==='username:void').status,'available');
+    await api('POST','/api/admin/market/grant',marketGrant,alice.token,403);
+    await api('POST','/api/admin/market/grant',{...marketGrant,paid:false},owner.token,400);
+    const sold=await api('POST','/api/admin/market/grant',marketGrant,owner.token);
+    assert.equal(sold.target.username,'@smoke1');
+    assert.equal(sold.target.marketPurchases[0].value,'void');
+    assert.equal((await inventory()).items.find(p=>p.id==='username:void').status,'sold');
+    await api('POST','/api/admin/market/grant',{...marketGrant,targetUserId:bob.user.id},owner.token,409);
+    assert.equal((await api('GET','/api/search?q=%40void',null,bob.token)).users[0].id,alice.user.id);
+    assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.marketPurchases[0].value,'void');
     assert.equal(alice.user.rating.level,0);
     const high=await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'ratingLevel',amount:42},owner.token);
     assert.equal(high.target.rating.level,42);
@@ -132,6 +150,11 @@ async function api(method, path, body, token, status=200) {
     await api('GET','/api/auth/me',null,extraLogin.token,401);
     await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'rating',amount:0},owner.token);
     await api('PATCH','/api/profile/settings',{snow:true},alice.token);
+    const number=await api('POST','/api/admin/market/grant',{targetUserId:bob.user.id,productId:'number:88888',paid:true},owner.token);
+    assert.equal(number.target.phone,'+888 88-888');
+    assert.equal((await inventory()).items.find(p=>p.id==='number:88888').status,'sold');
+    const numberLogin=await api('POST','/api/auth/login',{...b,phone:'+888 88-888'});
+    assert.equal(numberLogin.user.id,bob.user.id);
     let persisted=false;
     for(let i=0;i<80;i++){
       const {rows}=await pool.query('SELECT payload FROM cwgram_state WHERE id=1');
@@ -143,6 +166,9 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
     assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.supporter,true);
+    assert.equal((await inventory()).items.find(p=>p.id==='username:void').status,'sold');
+    assert.equal((await inventory()).items.find(p=>p.id==='number:88888').status,'sold');
+    assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.marketPurchases[0].value,'void');
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.settings.snow,true);
     if (process.env.CW_BROWSER_TEST === '1') await require('./rating-browser.cjs').checkRatingBrowser(base,bob.token,alice.user.id,owner.token);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
