@@ -225,3 +225,44 @@ body.light .msg.out { color: #000; }
 
 .toast { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); background: rgba(30,34,38,0.96); color: #fff; padding: 9px 16px; border-radius: 99px; font-size: 13px; font-weight: 600; z-index: 99; white-space: nowrap; }
 .v-badge { color: var(--cyan); font-size: 14px; }
+/* COWIN design layer: graphite, restrained metallic highlights, full-size desktop. */
+:root {
+  --bg: #0c0e11; --card: #16191e; --card2: #20252b;
+  --pill: rgba(25,29,34,.93); --text: #e8ebee; --muted: #9da6af;
+  --cyan: #a4d5d9; --cyan-bg: #263d42; --out: #27454b; --in: #20242a;
+  --div: rgba(192,205,216,.13);
+}
+body { background: #080a0d; }
+.app { height: 100dvh; }
+.auth { padding-top: max(32px, env(safe-area-inset-top)); }
+.cw-logo { background: linear-gradient(145deg,#414950,#101216 65%); box-shadow: inset 0 1px 0 #7b858e, 0 16px 40px #0005; }
+.fg, .card-blk { border: 1px solid var(--div); }
+.btn1 { background: var(--cyan); color: #0c171a; box-shadow: 0 4px 12px #0002; }
+.btn1:disabled { opacity:.5; cursor:wait; }
+.btn2 { border:1px solid var(--div); }
+.t-btn { min-width: 40px; min-height: 40px; }
+.c-row { border-radius: 12px; margin: 2px 6px; }
+.c-row:hover { background: var(--card); }
+.topbar { min-height: 56px; padding-top: env(safe-area-inset-top); height: auto; }
+.nav-pill { bottom: max(12px, env(safe-area-inset-bottom)); border-radius: 20px; }
+.toast { max-width: 92%; white-space: normal; text-align:center; }
+.connection-state { padding: 8px 12px; background: var(--card2); color: var(--text); font-size:12px; border-bottom:1px solid var(--div); }
+.connection-state button { background:none; color:var(--cyan); border:0; text-decoration:underline; cursor:pointer; padding:4px; }
+.desktop-empty { display:none; }
+:focus-visible { outline:2px solid var(--cyan); outline-offset:3px; }
+@media (min-width: 500px) { .app { max-width: 560px; height: 94dvh; } }
+@media (min-width: 900px) {
+  .app { max-width: 1440px; width: min(96vw,1440px); height: 94dvh; max-height: none; border-radius: 20px; }
+  .auth { width: min(480px, 100%); left:50%; transform:translateX(-50%); border-inline:1px solid var(--div); }
+  .app:has(.auth:not(.hidden)) { background: linear-gradient(135deg,#14191e,#080a0d); }
+  .app:has(#view-chats:not(.hidden)):has(#app-shell:not(.hidden)) #app-shell { width: 360px; flex:1; border-right:1px solid var(--div); }
+  .app:has(#view-chats:not(.hidden)):has(#app-shell:not(.hidden)) #chat-room { left:360px; border-left:1px solid var(--div); }
+  .app:has(#view-chats:not(.hidden)):has(#app-shell:not(.hidden)):has(#chat-room.hidden) .desktop-empty { display:grid; place-items:center; position:absolute; inset:0 0 0 360px; color:var(--muted); font-size:14px; background:var(--bg); }
+  .app:has(#global-search-screen:not(.hidden)) #global-search-screen { left:360px; }
+  .m-bg { align-items:center; justify-content:center; }
+  .m-sheet { max-width: 520px; max-height: 90%; border-radius: 20px; }
+  .msg { max-width: min(75%, 600px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+}

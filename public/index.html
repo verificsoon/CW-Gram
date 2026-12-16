@@ -2,13 +2,13 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>CW-Gram</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app" id="app">
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
     <!-- ЭКРАН АВТОРИЗАЦИИ -->
     <div id="auth-screen" class="auth">
@@ -25,7 +25,7 @@
         <div class="fg">
           <input id="l-phone" class="tf" type="tel" placeholder="Номер телефона" autocomplete="tel" />
           <input id="l-pass" class="tf" type="password" placeholder="Пароль" />
-          <input id="l-cloud" class="tf" type="password" placeholder="Облачный пароль (2FA)" />
+          <input id="l-cloud" class="tf" type="password" placeholder="Облачный пароль" />
         </div>
         <button class="btn1" id="btn-login" onclick="handleLogin()">Войти</button>
       </div>
@@ -42,8 +42,8 @@
           <input id="r-last" class="tf" type="text" placeholder="Фамилия" />
           <input id="r-user" class="tf" type="text" placeholder="Имя пользователя (@username)" />
           <input id="r-bio" class="tf" type="text" placeholder="О себе" />
-          <input id="r-pass" class="tf" type="password" placeholder="Пароль *" />
-          <input id="r-cloud" class="tf" type="password" placeholder="Облачный пароль (2FA) *" />
+          <input id="r-pass" class="tf" type="password" autocomplete="new-password" placeholder="Пароль (12+ символов) *" />
+          <input id="r-cloud" class="tf" type="password" autocomplete="new-password" placeholder="Другой облачный пароль (12+) *" />
         </div>
         <button class="btn1" id="btn-reg" onclick="handleRegister()">Зарегистрироваться</button>
       </div>
@@ -51,6 +51,7 @@
 
     <!-- ОСНОВНОЙ ИНТЕРФЕЙС -->
     <div id="app-shell" class="shell hidden">
+      <div id="connection-state" class="connection-state hidden" role="status">Связь с сервером потеряна. Переподключение… <button onclick="connectWS();refreshAllData().catch(e=>showToast(e.message))">Повторить</button></div>
       <!-- ЧАТЫ -->
       <section id="view-chats" class="scroll">
         <div class="topbar">
@@ -232,6 +233,7 @@
     </div>
 
     <!-- ОКНО ЧАТА -->
+    <div class="desktop-empty" aria-hidden="true">Выберите чат в списке</div>
     <div id="chat-room" class="overlay-screen hidden">
       <div class="topbar" style="background:var(--card);border-bottom:1px solid var(--div);">
         <div class="room-left" onclick="openActiveChatInfo()">

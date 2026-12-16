@@ -1,4 +1,5 @@
 let token = localStorage.getItem('cw_token') || null;
+let reconnectTimer = null, reconnectAttempt = 0, searchTimer = null, searchVersion = 0, refreshPromise = null, sending = false;
 let currentUser = null, chats = [], contacts = [], blockedUsers = [], stories = [];
 let catalog = { regular: [], nft: [], market: [] }, myGifts = [], ws = null;
 let regAva = null, editAva = null, activeTab = 'chats', activeFolder = 'all', activeChatId = null;
@@ -22,9 +23,13 @@ function closeModal() { $('m-bg').classList.add('hidden'); }
 async function api(method, url, body = null) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = 'Bearer ' + token;
-  const r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : null });
+  let r;
+  const requestToken = token;
+  try { r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : null, signal: AbortSignal.timeout(20000) }); }
+  catch { throw new Error('Нет связи с сервером. Проверьте подключение и повторите.'); }
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) { if (r.status === 401 && token) logout(true); throw new Error(d.error || 'Ошибка сервера'); }
+  if (!r.ok) { if (r.status === 401 && requestToken && requestToken === token && url === '/api/auth/me') logout(true); throw new Error(d.error || 'Ошибка сервера'); }
+  if (requestToken && requestToken !== token && !url.startsWith('/api/auth/')) throw new Error('Сессия изменена');
   return d;
 }
 
@@ -77,25 +82,47 @@ async function handleRegister() {
 function logout(silent = false) {
   if (!silent && token) api('POST', '/api/auth/logout').catch(() => {});
   token = null; currentUser = null; localStorage.removeItem('cw_token');
-  if (ws) { ws.close(); ws = null; }
+  clearTimeout(reconnectTimer); clearTimeout(typingTimer); clearInterval(storyTimer); clearInterval(callTimer);
+  if (ws) { const previous = ws; ws = null; previous.close(); }
+  reconnectAttempt = 0; chats = []; contacts = []; blockedUsers = []; stories = []; myGifts = []; activeChatId = null; replyToId = null; selectedMsgIds.clear();
+  document.querySelectorAll('.overlay-screen, .call-ov, .m-bg').forEach(el => el.classList.add('hidden'));
+  for (const id of ['msgs-list', 'gs-results', 'peer-profile-body', 'm-sheet']) $(id).replaceChildren();
+  $('m-inp').value = ''; $('ws-status').classList.remove('online');
   $('app-shell').classList.add('hidden'); $('auth-screen').classList.remove('hidden');
 }
 
 function connectWS() {
-  if (ws) ws.close();
+  clearTimeout(reconnectTimer);
+  if (!token || !navigator.onLine || (ws && [0,1].includes(ws.readyState))) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  ws = new WebSocket(`${proto}//${location.host}?token=${encodeURIComponent(token)}`);
-  ws.onopen = () => $('ws-status').classList.add('online');
-  ws.onclose = () => { $('ws-status').classList.remove('online'); if (token) setTimeout(connectWS, 3000); };
-  ws.onmessage = ev => {
+  const socket = new WebSocket(`${proto}//${location.host}?token=${encodeURIComponent(token)}`);
+  ws = socket;
+  socket.onopen = () => {
+    if (ws !== socket) return;
+    reconnectAttempt = 0; $('ws-status').classList.add('online');
+    $('connection-state').classList.add('hidden');
+    refreshAllData().catch(e => showToast(e.message));
+  };
+  socket.onclose = event => {
+    if (ws !== socket) return;
+    ws = null; $('ws-status').classList.remove('online');
+    if (!token) return;
+    if (event.code === 4001) { logout(true); showToast('Сессия завершена'); return; }
+    $('connection-state').classList.remove('hidden');
+    const delay = Math.min(30000, 1000 * 2 ** Math.min(reconnectAttempt++,5)) + Math.random() * 500;
+    if (navigator.onLine) reconnectTimer = setTimeout(connectWS, delay);
+  };
+  socket.onmessage = ev => {
+    if (ws !== socket || !currentUser) return;
     try {
       const { event, payload } = JSON.parse(ev.data);
       if (event === 'message:new') {
         const c = chats.find(x => x.id === payload.chatId);
         if (!c) return refreshAllData();
-        if (!c.messages.some(m => m.id === payload.message.id)) c.messages.push(payload.message);
+        if (c.messages.some(m => m.id === payload.message.id)) return;
+        c.messages.push(payload.message);
         if (activeChatId === payload.chatId) { renderMessages(); api('POST', `/api/chats/${payload.chatId}/read`).catch(() => {}); }
-        else if (payload.message.senderId !== currentUser.id) { c.unread = (c.unread || 0) + 1; if (currentUser.settings?.notifications !== false) showToast(`${c.title}: ${payload.message.text || 'Медиа'}`); }
+        else if (payload.message.senderId !== currentUser.id) { c.unread = (c.unread || 0) + 1; if (!c.muted && currentUser.settings?.notifications !== false) showToast(`${c.title}: ${payload.message.text || 'Медиа'}`); }
         renderChats();
       } else if (event === 'message:edit') {
         const m = chats.find(x => x.id === payload.chatId)?.messages.find(m => m.id === payload.message.id);
@@ -112,7 +139,7 @@ function connectWS() {
       } else if (event === 'chat:pin') {
         const c = chats.find(x => x.id === payload.chatId);
         if (c) { c.pinnedMessageId = payload.pinnedMessageId; if (activeChatId === payload.chatId) renderPinnedBar(c); }
-      } else if (event === 'chat:new') { chats.unshift(payload); renderChats(); }
+      } else if (event === 'chat:new') { if (!chats.some(c => c.id === payload.id)) chats.unshift(payload); renderChats(); }
       else if (event === 'typing' && activeChatId === payload.chatId) {
         const c = chats.find(x => x.id === payload.chatId);
         $('r-sub').textContent = payload.isTyping ? 'печатает...' : (c.type === 'dm' ? fmtLast(c.peer) : `${c.members.length} участн.`);
@@ -128,15 +155,26 @@ function connectWS() {
 
 async function bootApp() {
   $('auth-screen').classList.add('hidden'); $('app-shell').classList.remove('hidden'); $('chats-skeleton').classList.remove('hidden');
-  connectWS(); await refreshAllData(); $('chats-skeleton').classList.add('hidden');
+  try { await refreshAllData(); connectWS(); } catch (e) { showToast(e.message); if (token) { $('connection-state').classList.remove('hidden'); connectWS(); } } finally { $('chats-skeleton').classList.add('hidden'); }
 }
 
-async function refreshAllData() {
+function refreshAllData() {
+  if (refreshPromise) return refreshPromise;
+  const requestToken = token;
+  const pending = loadAllData(requestToken);
+  refreshPromise = pending;
+  pending.finally(() => { if (refreshPromise === pending) refreshPromise = null; }).catch(() => {});
+  return pending;
+}
+async function loadAllData(requestToken) {
   const [meR, chR, coR, stR, catR] = await Promise.all([api('GET','/api/auth/me'), api('GET','/api/chats'), api('GET','/api/contacts'), api('GET','/api/stories'), api('GET','/api/catalog')]);
+  if (!requestToken || requestToken !== token) return;
   currentUser = meR.user; chats = chR.chats; contacts = coR.contacts; blockedUsers = coR.blocked; stories = stR.stories; catalog = catR;
   const uR = await api('GET', `/api/users/${currentUser.id}`);
+  if (requestToken !== token) return;
   myGifts = uR.user.gifts || [];
   applySettings(); renderAll();
+  if (activeChatId && chats.some(c=>c.id === activeChatId)) renderMessages();
 }
 
 function applySettings() {
@@ -198,7 +236,7 @@ function openStoryViewer(i) {
   $('sv-ava').innerHTML = s.authorAvatar ? `<img src="${esc(s.authorAvatar)}">` : esc((s.authorName||'U')[0]);
   $('sv-author').textContent = s.authorName; $('sv-time').textContent = fmtTime(s.createdAt);
   $('sv-media').innerHTML = s.type === 'photo' && s.mediaUrl ? `<div><img src="${esc(s.mediaUrl)}"><p style="margin-top:10px;font-size:15px;">${esc(s.text)}</p></div>` : s.type === 'video' && s.mediaUrl ? `<video src="${esc(s.mediaUrl)}" controls autoplay></video>` : `<div style="padding:28px;border-radius:20px;background:linear-gradient(135deg,#173c42,#0d1b2a);">${esc(s.text)}</div>`;
-  $('sv-footer').innerHTML = `<span class="muted" style="font-size:13px;">👁️ ${s.viewers.length}</span><span style="flex:1"></span><button class="btn2" style="width:auto;padding:8px 14px;" onclick="closeStoryViewer()">Закрыть</button>`;
+  $('sv-footer').innerHTML = `<span class="muted" style="font-size:13px;">👁️ ${s.viewerCount ?? s.viewers.length}</span><span style="flex:1"></span><button class="btn2" style="width:auto;padding:8px 14px;" onclick="closeStoryViewer()">Закрыть</button>`;
   $('story-viewer').classList.remove('hidden');
   let p = 0; $('sv-progress').style.width = '0%'; clearInterval(storyTimer);
   storyTimer = setInterval(() => { p += 2; $('sv-progress').style.width = p + '%'; if (p >= 100) closeStoryViewer(); }, 100);
@@ -250,7 +288,7 @@ function renderMessages() {
   wrap.innerHTML = list.map(m => {
     if (m.type === 'system') return `<div class="msg sys">${esc(m.text)}</div>`;
     const isOut = m.senderId === currentUser.id, rep = m.replyToId ? c.messages.find(x => x.id === m.replyToId) : null;
-    const reacts = Object.entries(m.reactions || {}).map(([em, ids]) => `<span class="r-tag" onclick="event.stopPropagation();reactMsg('${m.id}','${em}')">${em} ${ids.length}</span>`).join('');
+    const reacts = Object.entries(m.reactions || {}).filter(([em, ids]) => REACTS.includes(em) && Array.isArray(ids)).map(([em, ids]) => `<span class="r-tag" onclick="event.stopPropagation();reactMsg('${m.id}','${em}')">${em} ${ids.length}</span>`).join('');
     let b = '';
     if (m.forwardedFrom) b += `<div class="muted" style="font-size:11px;margin-bottom:2px;">↪ от ${esc(m.forwardedFrom)}</div>`;
     if (rep) b += `<div class="r-box">${esc(rep.text || 'Медиа')}</div>`;
@@ -270,23 +308,37 @@ function onMessageInput() {
   $('btn-voice').classList.toggle('hidden', has); $('btn-send').classList.toggle('hidden', !has);
   if (ws?.readyState === 1 && activeChatId) {
     ws.send(JSON.stringify({ event: 'typing', payload: { chatId: activeChatId, isTyping: has } }));
-    clearTimeout(typingTimer); typingTimer = setTimeout(() => ws?.send(JSON.stringify({ event: 'typing', payload: { chatId: activeChatId, isTyping: false } })), 2000);
+    clearTimeout(typingTimer); const chatId = activeChatId; typingTimer = setTimeout(() => { if (ws?.readyState === 1) ws.send(JSON.stringify({ event: 'typing', payload: { chatId, isTyping: false } })); }, 2000);
   }
 }
 async function sendTextMessage() {
-  const text = $('m-inp').value.trim(); if (!text || !activeChatId) return;
-  $('m-inp').value = ''; onMessageInput();
-  try { await api('POST', `/api/chats/${activeChatId}/messages`, { type: 'text', text, replyToId }); cancelReply(); } catch (e) { showToast(e.message); }
+  const text = $('m-inp').value.trim(); if (!text || !activeChatId || sending) return;
+  const chatId = activeChatId, original = $('m-inp').value, reply = replyToId;
+  sending = true; $('btn-send').disabled = true;
+  try {
+    const {message} = await api('POST', `/api/chats/${chatId}/messages`, { type: 'text', text, replyToId: reply });
+    const chat = chats.find(c => c.id === chatId);
+    if (chat && !chat.messages.some(m => m.id === message.id)) chat.messages.push(message);
+    if (activeChatId === chatId) {
+      if ($('m-inp').value === original) $('m-inp').value = '';
+      if (replyToId === reply) cancelReply();
+      onMessageInput(); renderMessages();
+    }
+    renderChats();
+  } catch (e) { showToast(e.message); }
+  finally { sending = false; $('btn-send').disabled = false; }
 }
 function openAttachMenu() { openModal(`<h3 style="margin-bottom:12px;">Прикрепить</h3><button class="btn2" style="margin-bottom:8px;" onclick="closeModal();$('c-media-file').click()">📷 Фото / Видео</button><button class="btn2" onclick="closeModal();$('c-doc-file').click()">📄 Файл</button>`); }
 function uploadChatMedia(inp) {
-  const f = inp.files[0]; if (!f) return; const r = new FileReader();
-  r.onload = async e => { try { const up = await api('POST','/api/upload',{dataUrl:e.target.result,fileName:f.name}); await api('POST',`/api/chats/${activeChatId}/messages`,{type:f.type.startsWith('video')?'video':'photo',mediaUrl:up.url,fileName:f.name,replyToId}); cancelReply(); } catch(err){showToast(err.message);} };
+  const f = inp.files[0]; if (!f || !activeChatId) return; const chatId = activeChatId, reply = replyToId; const r = new FileReader();
+  if (f.size > 12 * 1024 * 1024) return showToast('Файл больше 12 МБ');
+  r.onload = async e => { try { const up = await api('POST','/api/upload',{dataUrl:e.target.result,fileName:f.name}); await api('POST',`/api/chats/${chatId}/messages`,{type:f.type.startsWith('video')?'video':'photo',mediaUrl:up.url,fileName:f.name,replyToId:reply}); if (activeChatId === chatId) cancelReply(); await refreshAllData(); } catch(err){showToast(err.message);} };
   r.readAsDataURL(f); inp.value = '';
 }
 function uploadChatDoc(inp) {
-  const f = inp.files[0]; if (!f) return; const r = new FileReader();
-  r.onload = async e => { try { const up = await api('POST','/api/upload',{dataUrl:e.target.result,fileName:f.name}); await api('POST',`/api/chats/${activeChatId}/messages`,{type:'file',mediaUrl:up.url,fileName:f.name,replyToId}); cancelReply(); } catch(err){showToast(err.message);} };
+  const f = inp.files[0]; if (!f || !activeChatId) return; const chatId = activeChatId, reply = replyToId; const r = new FileReader();
+  if (f.size > 12 * 1024 * 1024) return showToast('Файл больше 12 МБ');
+  r.onload = async e => { try { const up = await api('POST','/api/upload',{dataUrl:e.target.result,fileName:f.name}); await api('POST',`/api/chats/${chatId}/messages`,{type:'file',mediaUrl:up.url,fileName:f.name,replyToId:reply}); if (activeChatId === chatId) cancelReply(); await refreshAllData(); } catch(err){showToast(err.message);} };
   r.readAsDataURL(f); inp.value = '';
 }
 async function toggleVoiceRecord() {
@@ -384,10 +436,19 @@ async function toggleBlockPeer(uid) { const r = await api('POST',`/api/users/${u
 async function reportPeer(uid) { await api('POST',`/api/users/${uid}/report`,{reason:'Жалоба из профиля'}); showToast('Жалоба отправлена'); }
 
 function openGlobalSearch() { $('global-search-screen').classList.remove('hidden'); $('gs-input').focus(); }
-function closeGlobalSearch() { $('global-search-screen').classList.add('hidden'); }
-async function runGlobalSearch() {
-  const q = $('gs-input').value.trim(); if (!q) { $('gs-results').innerHTML = ''; return; }
+function closeGlobalSearch() { clearTimeout(searchTimer); searchVersion++; $('global-search-screen').classList.add('hidden'); }
+function runGlobalSearch() {
+  clearTimeout(searchTimer);
+  const version = ++searchVersion;
+  const q = $('gs-input').value.trim();
+  if (!q) { $('gs-results').replaceChildren(); return; }
+  searchTimer = setTimeout(() => performSearch(q, version).catch(e => {
+    if (version === searchVersion) $('gs-results').textContent = e.message;
+  }), 300);
+}
+async function performSearch(q, version) {
   const res = await api('GET', '/api/search?q=' + encodeURIComponent(q));
+  if (version !== searchVersion) return;
   let h = '';
   if (res.users.length) h += `<div class="sec-hdr">Люди</div>` + res.users.map(u => `<div class="c-row" onclick="closeGlobalSearch();openPeerProfile('${u.id}')"><div class="ava sm" style="background:${u.color}">${esc(u.firstName[0])}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)}</div><div class="c-sub">${esc(u.username)}</div></div></div>`).join('');
   if (res.chats.length) h += `<div class="sec-hdr">Чаты и каналы</div>` + res.chats.map(c => `<div class="c-row" onclick="closeGlobalSearch();joinOrOpen('${c.id}',${c.isMember})"><div class="ava sm" style="background:#45c4cc">${esc(c.title[0])}</div><div class="c-mid"><div class="c-title">${esc(c.title)}</div><div class="c-sub">${c.type} • ${c.membersCount} участн.</div></div></div>`).join('');
@@ -450,7 +511,7 @@ async function toggleUserSetting(k) {
 function openPrivacyModal() {
   const p = currentUser.privacy || {};
   const opt = (id, lbl, val) => `<div style="padding:8px 14px;border-bottom:1px solid var(--div);display:flex;justify-content:space-between;align-items:center;"><span style="font-size:14px;">${lbl}</span><select id="${id}" style="background:var(--card2);color:var(--text);border:none;padding:6px;border-radius:8px;"><option value="everybody" ${val==='everybody'?'selected':''}>Все</option><option value="contacts" ${val==='contacts'?'selected':''}>Контакты</option><option value="nobody" ${val==='nobody'?'selected':''}>Никто</option></select></div>`;
-  openModal(`<h3 style="margin-bottom:12px;">Конфиденциальность</h3><div class="fg">${opt('pr-ph','Номер телефона',p.phone)}${opt('pr-ls','Время захода',p.lastSeen)}${opt('pr-bd','День рождения',p.birthday)}${opt('pr-ms','Кто пишет мне',p.messages)}${opt('pr-gr','Приглашения в группы',p.groups)}${opt('pr-gf','Мои подарки',p.gifts)}</div><button class="btn1" style="margin-bottom:10px;" onclick="savePrivacy()">Сохранить приватность</button><button class="btn2" onclick="openSecurityModal()">Смена номера / пароля / 2FA</button>`);
+  openModal(`<h3 style="margin-bottom:12px;">Конфиденциальность</h3><div class="fg">${opt('pr-ph','Номер телефона',p.phone)}${opt('pr-ls','Время захода',p.lastSeen)}${opt('pr-bd','День рождения',p.birthday)}${opt('pr-ms','Кто пишет мне',p.messages)}${opt('pr-gr','Приглашения в группы',p.groups)}${opt('pr-gf','Мои подарки',p.gifts)}</div><button class="btn1" style="margin-bottom:10px;" onclick="savePrivacy()">Сохранить приватность</button><button class="btn2" onclick="openSecurityModal()">Смена номера и паролей</button>`);
 }
 async function savePrivacy() {
   const r = await api('PATCH', '/api/profile/privacy', { phone: $('pr-ph').value, lastSeen: $('pr-ls').value, birthday: $('pr-bd').value, messages: $('pr-ms').value, groups: $('pr-gr').value, gifts: $('pr-gf').value });
@@ -467,8 +528,14 @@ async function saveSecurity() {
 }
 
 async function openSessionsModal() {
-  const r = await api('GET', '/api/auth/sessions');
-  openModal(`<h3 style="margin-bottom:12px;">Устройства</h3>` + r.sessions.map(s => `<div class="card-blk" style="margin:0 0 8px;"><b>${s.current?'Текущее устройство':'Сессия'}</b><div class="muted" style="font-size:12px;">${esc(s.device)} • ${fmtTime(s.lastActive)}</div></div>`).join(''));
+  try {
+    const r = await api('GET', '/api/auth/sessions');
+    openModal(`<h3 style="margin-bottom:12px;">Устройства</h3>` + r.sessions.map(s => `<div class="card-blk" style="margin:0 0 8px;"><b>${s.current?'Текущее устройство':'Сессия'}</b><div class="muted" style="font-size:12px;">${esc(s.device)} • ${fmtTime(s.lastActive)}</div>${s.current ? '' : `<button class="btn2" onclick="revokeSession('${s.id}')">Завершить сессию</button>`}</div>`).join(''));
+  } catch(e) { showToast(e.message); }
+}
+async function revokeSession(id) {
+  try { await api('DELETE', '/api/auth/sessions/' + encodeURIComponent(id)); await openSessionsModal(); showToast('Сессия завершена'); }
+  catch(e) { showToast(e.message); }
 }
 function openSettingsMoreMenu() { openModal(`<button class="btn2" style="color:var(--red);" onclick="closeModal();logout()">Выйти из аккаунта</button>`); }
 function openQrModal() { openModal(`<div style="text-align:center;padding:16px 0;"><div class="cw-logo" style="margin:0 auto 12px;">C</div><h3>${esc(currentUser.firstName)} ${esc(currentUser.lastName)}</h3><p class="muted" style="margin:6px 0 14px;">${esc(currentUser.username || currentUser.phone)}</p><button class="btn2" onclick="copyTxt('${esc(currentUser.username||currentUser.id)}')">Копировать ссылку</button></div>`); }
@@ -584,4 +651,6 @@ async function admGrant(action) { try { await api('POST', '/api/admin/grant', { 
 async function admGift(kind) { try { await api('POST', '/api/admin/grant', { targetUserId: $('au').value, action: 'gift', giftKind: kind, giftKey: kind === 'nft' ? $('an').value : $('ar').value, giftNum: $('anum').value }); await refreshAllData(); showToast('Подарок выдан'); } catch (e) { showToast(e.message); } }
 async function admBroadcast() { try { await api('POST', '/api/admin/broadcast', { text: $('acast').value }); closeModal(); await refreshAllData(); showToast('Рассылка отправлена'); } catch (e) { showToast(e.message); } }
 
-if (token) bootApp().catch(() => logout(true));
+window.addEventListener('online', () => { if (token) { connectWS(); refreshAllData().catch(e => showToast(e.message)); } });
+window.addEventListener('offline', () => { $('connection-state').classList.remove('hidden'); if (ws) ws.close(); });
+if (token) bootApp().catch(e => showToast(e.message));

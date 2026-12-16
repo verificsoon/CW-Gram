@@ -2,13 +2,19 @@ name: Build CW-Gram APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -26,13 +32,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install project dependencies
-        run: npm install
+      - name: Install locked dependencies
+        run: npm ci
 
-      - name: Install Capacitor
+      - name: Validate source and test
         run: |
-          npm install @capacitor/core@8.6.2 @capacitor/android@8.6.2
-          npm install --save-dev @capacitor/cli@8.6.2
+          npm run check
+          npm test
 
       - name: Sync Android project
         run: npx cap sync android
