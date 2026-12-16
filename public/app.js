@@ -3,6 +3,7 @@ let reconnectTimer = null, reconnectAttempt = 0, searchTimer = null, searchVersi
 let currentUser = null, chats = [], contacts = [], blockedUsers = [], stories = [];
 let catalog = { regular: [], nft: [], market: [] }, myGifts = [], ws = null;
 let regAva = null, editAva = null, activeTab = 'chats', activeFolder = 'all', activeChatId = null;
+const chatDrafts = new Map();
 let replyToId = null, selectedMsgIds = new Set(), typingTimer = null;
 let mediaRecorder = null, recordedChunks = [], callTimer = null, callPeerId = null, callMuted = false, storyTimer = null;
 
@@ -10,7 +11,9 @@ const STICKERS = ['🔥','❤️','😂','😍','😎','🥳','🤯','🥶','�
 const REACTS = ['👍','❤️','🔥','😂','⚡','🎉'];
 const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const uiIcon = name => '<svg class="cw-ico" aria-hidden="true"><use href="#cw-i-'+name+'"></use></svg>';
 const fmtTime = ts => { if (!ts) return ''; const d = new Date(ts); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); };
+const fmtDay = ts => { if (!ts) return ''; const d = new Date(ts); const today = new Date(); if (d.toDateString() === today.toDateString()) return 'Сегодня'; today.setDate(today.getDate()-1); if (d.toDateString() === today.toDateString()) return 'Вчера'; return d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:d.getFullYear() === new Date().getFullYear()?undefined:'numeric'}); };
 const fmtLast = u => !u ? '' : u.online ? 'в сети' : u.lastSeen ? 'был(а) в ' + fmtTime(u.lastSeen) : 'был(а) недавно';
 
 function showToast(m) {
@@ -59,6 +62,9 @@ function setAuthMode(m) {
   $('tab-reg').classList.toggle('active', m === 'reg');
   $('form-login').classList.toggle('hidden', m !== 'login');
   $('form-reg').classList.toggle('hidden', m !== 'reg');
+  $('auth-heading').textContent = m === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт';
+  $('auth-description').textContent = m === 'login' ? 'Войдите по номеру телефона и паролям' : 'Заполните данные для регистрации';
+  $('tab-login').setAttribute('aria-pressed',String(m === 'login')); $('tab-reg').setAttribute('aria-pressed',String(m === 'reg'));
 }
 
 async function handleLogin() {
@@ -84,13 +90,17 @@ function logout(silent = false) {
   token = null; currentUser = null; localStorage.removeItem('cw_token');
   clearTimeout(reconnectTimer); clearTimeout(typingTimer); clearInterval(storyTimer); clearInterval(callTimer);
   if (ws) { const previous = ws; ws = null; previous.close(); }
-  reconnectAttempt = 0; chats = []; contacts = []; blockedUsers = []; stories = []; myGifts = []; activeChatId = null; replyToId = null; selectedMsgIds.clear();
+  chatDrafts.clear(); reconnectAttempt = 0; chats = []; contacts = []; blockedUsers = []; stories = []; myGifts = []; activeChatId = null; replyToId = null; selectedMsgIds.clear();
   document.querySelectorAll('.overlay-screen, .call-ov, .m-bg').forEach(el => el.classList.add('hidden'));
   for (const id of ['msgs-list', 'gs-results', 'peer-profile-body', 'm-sheet']) $(id).replaceChildren();
-  $('m-inp').value = ''; $('ws-status').classList.remove('online');
+  $('m-inp').value = ''; setConnectionStatus(false);
   $('app-shell').classList.add('hidden'); $('auth-screen').classList.remove('hidden');
 }
 
+function setConnectionStatus(online) {
+  $('ws-status').classList.toggle('online', online);
+  $('connection-label').lastChild.textContent = online ? ' Подключено' : ' Нет соединения';
+}
 function connectWS() {
   clearTimeout(reconnectTimer);
   if (!token || !navigator.onLine || (ws && [0,1].includes(ws.readyState))) return;
@@ -99,13 +109,13 @@ function connectWS() {
   ws = socket;
   socket.onopen = () => {
     if (ws !== socket) return;
-    reconnectAttempt = 0; $('ws-status').classList.add('online');
+    reconnectAttempt = 0; setConnectionStatus(true);
     $('connection-state').classList.add('hidden');
     refreshAllData().catch(e => showToast(e.message));
   };
   socket.onclose = event => {
     if (ws !== socket) return;
-    ws = null; $('ws-status').classList.remove('online');
+    ws = null; setConnectionStatus(false);
     if (!token) return;
     if (event.code === 4001) { logout(true); showToast('Сессия завершена'); return; }
     $('connection-state').classList.remove('hidden');
@@ -146,7 +156,7 @@ function connectWS() {
       } else if (event === 'presence') {
         chats.forEach(c => { if (c.peer?.id === payload.userId) { c.peer.online = payload.online; c.peer.lastSeen = payload.lastSeen; } });
         contacts.forEach(u => { if (u.id === payload.userId) { u.online = payload.online; u.lastSeen = payload.lastSeen; } });
-        renderContacts();
+        renderContacts(); renderChats();
       } else if (event === 'user:update') { currentUser = payload; applySettings(); refreshAllData(); }
       else if (event === 'call:signal') onWsCall(payload);
     } catch {}
@@ -196,8 +206,9 @@ function renderAll() {
 }
 
 function switchTab(t) {
+  if (activeTab !== t && activeChatId) closeChat();
   activeTab = t;
-  ['chats', 'contacts', 'settings', 'profile'].forEach(x => { $('view-' + x).classList.toggle('hidden', x !== t); $('nav-' + x).classList.toggle('active', x === t); });
+  ['chats', 'contacts', 'settings', 'profile'].forEach(x => { $('view-' + x).classList.toggle('hidden', x !== t); $('nav-' + x).classList.toggle('active', x === t); $('nav-' + x).setAttribute('aria-current',x === t?'page':'false'); });
 }
 
 function giftImgHtml(g, sz = 56) {
@@ -208,8 +219,8 @@ function giftImgHtml(g, sz = 56) {
 // ==================== ИСТОРИИ ====================
 function renderStories() {
   const ava = currentUser.avatar ? `<img src="${esc(currentUser.avatar)}">` : esc(currentUser.firstName[0]);
-  $('stories-strip').innerHTML = `<div class="st-node" onclick="openCreateStoryModal()"><div class="st-ring"><div class="st-core">${ava}</div></div><div class="st-txt">+ История</div></div>` +
-    stories.map((s, i) => `<div class="st-node" onclick="openStoryViewer(${i})"><div class="st-ring ${(s.viewers||[]).includes(currentUser.id)?'seen':''}"><div class="st-core">${s.authorAvatar ? `<img src="${esc(s.authorAvatar)}">` : esc((s.authorName||'U')[0])}</div></div><div class="st-txt">${esc(s.authorName)}</div></div>`).join('');
+  $('stories-strip').innerHTML = `<button class="st-node st-add" onclick="openCreateStoryModal()" aria-label="Создать историю"><div class="st-ring"><div class="st-core">${ava}</div></div><span class="st-add-btn">${uiIcon('plus')}</span><div class="st-txt">Моя история</div></button>` +
+    stories.map((s, i) => `<button class="st-node" onclick="openStoryViewer(${i})" aria-label="История: ${esc(s.authorName)}"><div class="st-ring ${(s.viewers||[]).includes(currentUser.id)?'seen':''}"><div class="st-core">${s.authorAvatar ? `<img src="${esc(s.authorAvatar)}" alt="">` : esc((s.authorName||'U')[0])}</div></div><div class="st-txt">${esc(s.authorName)}</div></button>`).join('');
 }
 function openCreateStoryModal() {
   openModal(`<h3 style="margin-bottom:12px;">Новая история</h3><div class="fg"><input id="st-txt" class="tf" placeholder="Текст истории"/><select id="st-priv" class="tf"><option value="everybody">Видят все</option><option value="contacts">Контакты</option></select></div><input id="st-file" type="file" accept="image/*,video/*" class="hidden" onchange="publishMediaStory(this)"/><label style="display:flex;gap:8px;margin-bottom:12px;font-size:13.5px;"><input type="checkbox" id="st-save" checked/> Сохранить в профиле</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><button class="btn2" onclick="$('st-file').click()">📷 Фото/Видео</button><button class="btn1" onclick="publishTextStory()">Опубликовать</button></div>`);
@@ -246,13 +257,18 @@ function closeStoryViewer() { clearInterval(storyTimer); $('story-viewer').class
 // ==================== ЧАТЫ И ПЕРЕПИСКА ====================
 function setFolder(f, el) { activeFolder = f; document.querySelectorAll('.folder').forEach(x => x.classList.remove('active')); el.classList.add('active'); renderChats(); }
 function renderChats() {
-  const list = chats.filter(c => activeFolder === 'archived' ? c.archived : (!c.archived && (activeFolder === 'all' || c.type === activeFolder))).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+  const list = chats.filter(c => activeFolder === 'archived' ? c.archived : (!c.archived && (activeFolder === 'all' || c.type === activeFolder)))
+    .sort((a,b) => Number(!!b.pinned)-Number(!!a.pinned) || (b.messages.at(-1)?.createdAt || 0) - (a.messages.at(-1)?.createdAt || 0));
+  const unread = chats.filter(c => !c.archived).reduce((n,c)=>n+(c.unread||0),0);
+  $('nav-unread-badge').textContent = unread; $('nav-unread-badge').classList.toggle('hidden', !unread);
   $('chats-list').innerHTML = list.length ? list.map(c => {
-    const last = c.messages[c.messages.length - 1];
-    const sub = last ? (last.type === 'gift' ? `🎁 ${last.giftSnapshot?.name}` : last.type === 'photo' ? '📷 Фото' : last.type === 'video' ? '🎬 Видео' : last.type === 'voice' ? '🎤 Голосовое' : last.type === 'file' ? `📎 ${last.fileName}` : last.text) : 'Нет сообщений';
-    const ava = c.type === 'saved' ? '🔖' : (c.avatar ? `<img src="${esc(c.avatar)}">` : esc((c.title[0] || 'C').toUpperCase()));
-    return `<div class="c-row" onclick="openChat('${c.id}')"><div class="ava" style="background:${c.color||'#45c4cc'}">${ava}${c.peer?.online?'<span class="online-dot"></span>':''}</div><div class="c-mid"><div class="c-r1"><div class="c-title">${esc(c.title)} ${c.peer?.verified?'<span class="v-badge">✔</span>':''} ${c.muted?'🔇':''}</div><div class="c-time">${last&&last.senderId===currentUser.id?`<span style="color:var(--cyan)">${last.readBy?.length>1?'✓✓':'✓'}</span>`:''} ${last?fmtTime(last.createdAt):''} ${c.pinned?'📌':''}</div></div><div class="c-r1" style="margin:0;"><div class="c-sub">${esc(sub)}</div>${c.unread?`<span class="badge-cnt">${c.unread}</span>`:''}</div></div></div>`;
-  }).join('') : `<div style="text-align:center;color:var(--muted);padding:44px 20px;font-size:14px;">Чатов пока нет</div>`;
+    const last = c.messages.at(-1);
+    const sub = last ? (last.type === 'gift' ? 'Подарок: '+(last.giftSnapshot?.name||'') : last.type === 'photo' ? 'Фото' : last.type === 'video' ? 'Видео' : last.type === 'voice' ? 'Голосовое сообщение' : last.type === 'file' ? (last.fileName||'Файл') : last.text) : 'Нет сообщений';
+    const ava = c.type === 'saved' ? uiIcon('bookmark') : (c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc((c.title[0] || 'C').toUpperCase()));
+    const color = /^#[0-9a-f]{6}$/i.test(c.color||'') ? c.color : '#455259';
+    const time = last ? (new Date(last.createdAt).toDateString() === new Date().toDateString() ? fmtTime(last.createdAt) : new Date(last.createdAt).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})) : '';
+    return `<button class="c-row ${activeChatId === c.id ? 'is-active':''}" data-chat-id="${esc(c.id)}" onclick="openChat(this.dataset.chatId)" aria-current="${activeChatId===c.id?'true':'false'}"><span class="ava" style="background-color:${color}">${ava}${c.peer?.online?'<span class="online-dot"></span>':''}</span><span class="c-mid"><span class="c-r1"><span class="c-title"><span class="c-name">${esc(c.title)}</span>${c.peer?.verified?'<span class="v-badge" title="Проверен">✔</span>':''} ${c.muted?uiIcon('mute'):''}</span><span class="c-time">${last&&last.senderId===currentUser.id?'<span style="color:var(--cyan)">'+(last.readBy?.length>1?'✓✓':'✓')+'</span>':''} ${esc(time)} ${c.pinned?uiIcon('pin'):''}</span></span><span class="c-r1" style="margin:0;"><span class="c-sub">${esc(sub)}</span>${c.unread?`<span class="badge-cnt">${c.unread}</span>`:''}</span></span></button>`;
+  }).join('') : `<div class="empty-content"><div class="empty-mark">${uiIcon(activeFolder==='archived'?'archive':'chat')}</div><h2>${activeFolder==='archived'?'Архив пуст':'Чатов пока нет'}</h2><p>${activeFolder==='archived'?'Архивированные переписки появятся здесь.':'Найдите человека, чтобы начать переписку.'}</p>${activeFolder==='archived'?'':'<button class="btn2" onclick="openGlobalSearch()">Найти человека</button>'}</div>`;
 }
 function openChatsMenu() { openModal(`<h3 style="margin-bottom:12px;">Меню</h3><button class="btn2" style="margin-bottom:8px;" onclick="closeModal();openNewChatModal()">Создать группу / канал</button><button class="btn2" onclick="closeModal();joinByCodePrompt()">Войти по коду</button>`); }
 function openNewChatModal() {
@@ -269,27 +285,41 @@ function joinByCodePrompt() { openModal(`<h3 style="margin-bottom:12px;">Код 
 async function doJoin() { try { const r = await api('POST', `/api/chats/${encodeURIComponent($('jc-i').value.trim())}/join`, { inviteCode: $('jc-i').value.trim() }); await refreshAllData(); closeModal(); openChat(r.chat.id); } catch (e) { showToast(e.message); } }
 
 function openChat(id) {
-  activeChatId = id; const c = chats.find(x => x.id === id); if (!c) return;
+  const c = chats.find(x => x.id === id); if (!c) return;
+  if (activeChatId && activeChatId !== id) chatDrafts.set(activeChatId,$('m-inp').value);
+  if (activeChatId !== id) $('m-inp').value = chatDrafts.get(id) || '';
+  activeChatId = id; $('msgs-list').dataset.chatId = '';
   c.unread = 0; api('POST', `/api/chats/${id}/read`).catch(() => {}); renderAll();
   $('r-name').textContent = c.title; $('r-sub').textContent = c.type === 'saved' ? 'облачное хранилище' : c.type === 'dm' ? fmtLast(c.peer) : `${c.members.length} участн.`;
-  $('r-ava').style.background = c.color || '#45c4cc'; $('r-ava').innerHTML = c.type === 'saved' ? '🔖' : (c.avatar ? `<img src="${esc(c.avatar)}">` : esc((c.title[0] || 'C').toUpperCase()));
-  clearSelection(); cancelReply(); closeChatSearch(); renderPinnedBar(c); $('chat-room').classList.remove('hidden'); renderMessages();
+  $('r-ava').style.background = c.color || '#45c4cc'; $('r-ava').innerHTML = c.type === 'saved' ? uiIcon('bookmark') : (c.avatar ? `<img src="${esc(c.avatar)}">` : esc((c.title[0] || 'C').toUpperCase()));
+  clearSelection(); cancelReply(); closeChatSearch(); renderPinnedBar(c); $('chat-room').classList.remove('hidden'); renderMessages(true); onMessageInput();
 }
-function closeChat() { $('chat-room').classList.add('hidden'); $('sticker-tray').classList.add('hidden'); activeChatId = null; }
+function closeChat() { if (activeChatId) chatDrafts.set(activeChatId,$('m-inp').value); $('chat-room').classList.add('hidden'); $('sticker-tray').classList.add('hidden'); activeChatId = null; $('m-inp').value = ''; if(currentUser) renderChats(); }
 function renderPinnedBar(c) { const pm = c.pinnedMessageId ? c.messages.find(m => m.id === c.pinnedMessageId) : null; $('r-pinned-bar').classList.toggle('hidden', !pm); if (pm) $('r-pinned-txt').textContent = pm.text || 'Медиа'; }
 async function unpinChatMsg() { await api('POST', `/api/chats/${activeChatId}/pin`, { msgId: null }); const c = chats.find(x => x.id === activeChatId); c.pinnedMessageId = null; renderPinnedBar(c); }
 function scrollToPinned() { const c = chats.find(x => x.id === activeChatId); $('msg_' + c?.pinnedMessageId)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 
-function renderMessages() {
+function renderMessages(forceBottom = false) {
   const c = chats.find(x => x.id === activeChatId); if (!c) return;
   const q = ($('r-search-inp').value || '').toLowerCase();
   const list = q ? c.messages.filter(m => (m.text || '').toLowerCase().includes(q)) : c.messages;
   const wrap = $('msgs-list');
+  const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 100;
+  const previousTop = wrap.scrollTop, changed = wrap.dataset.chatId !== c.id;
+  wrap.dataset.chatId = c.id;
+  let previousDay = '';
   wrap.innerHTML = list.map(m => {
-    if (m.type === 'system') return `<div class="msg sys">${esc(m.text)}</div>`;
+    const day = m.createdAt ? new Date(m.createdAt).toDateString() : '';
+    const separator = day && day !== previousDay ? '<div class="msg-day">'+esc(fmtDay(m.createdAt))+'</div>' : '';
+    previousDay = day;
+    if (m.type === 'system') return separator + `<div class="msg sys">${esc(m.text)}</div>`;
     const isOut = m.senderId === currentUser.id, rep = m.replyToId ? c.messages.find(x => x.id === m.replyToId) : null;
     const reacts = Object.entries(m.reactions || {}).filter(([em, ids]) => REACTS.includes(em) && Array.isArray(ids)).map(([em, ids]) => `<span class="r-tag" onclick="event.stopPropagation();reactMsg('${m.id}','${em}')">${em} ${ids.length}</span>`).join('');
     let b = '';
+    if (!isOut && ['group','channel'].includes(c.type)) {
+      const sender = c.members.find(member=>member.id === m.senderId);
+      if (sender?.name) b += '<div class="msg-sender">'+esc(sender.name)+'</div>';
+    }
     if (m.forwardedFrom) b += `<div class="muted" style="font-size:11px;margin-bottom:2px;">↪ от ${esc(m.forwardedFrom)}</div>`;
     if (rep) b += `<div class="r-box">${esc(rep.text || 'Медиа')}</div>`;
     if (m.type === 'photo' && m.mediaUrl) b += `<img class="m-img" src="${esc(m.mediaUrl)}">`;
@@ -298,9 +328,10 @@ function renderMessages() {
     if (m.type === 'file' && m.mediaUrl) b += `<a href="${esc(m.mediaUrl)}" download="${esc(m.fileName||'file')}" style="color:var(--cyan);font-weight:600;display:block;margin-bottom:4px;">📎 ${esc(m.fileName||'Файл')}</a>`;
     if (m.type === 'gift' && m.giftSnapshot) { const g = m.giftSnapshot; b += `<div style="padding:10px;border-radius:12px;background:linear-gradient(135deg,${g.bg[0]},${g.bg[1]});text-align:center;margin-bottom:4px;"><div style="display:flex;justify-content:center;margin-bottom:4px;">${giftImgHtml(g,60)}</div><div style="font-weight:700;color:#fff;font-size:13px;">${esc(g.name)} ${g.isNft?'#'+g.num:''}</div></div>`; }
     if (m.text) b += `<span>${esc(m.text).replace(/@(\w+)/g, '<span style="color:var(--cyan);font-weight:600;">@$1</span>')}</span>`;
-    return `<div id="msg_${m.id}" class="msg ${isOut?'out':'in'} ${selectedMsgIds.has(m.id)?'selected':''}" onclick="onMsgClick('${m.id}')">${b}<span class="m-meta">${c.type==='channel'?`👁️ ${m.views||1} `:''}${m.edited?'изм. ':''}${fmtTime(m.createdAt)} ${isOut?(m.readBy?.length>1?'✓✓':'✓'):''}</span>${reacts?`<div class="r-row">${reacts}</div>`:''}</div>`;
+    return separator + `<div id="msg_${m.id}" class="msg ${isOut?'out':'in'} ${selectedMsgIds.has(m.id)?'selected':''}" onclick="onMsgClick('${m.id}')">${b}<span class="m-meta">${c.type==='channel'?`👁️ ${m.views||1} `:''}${m.edited?'изм. ':''}${fmtTime(m.createdAt)} ${isOut?(m.readBy?.length>1?'✓✓':'✓'):''}</span>${reacts?`<div class="r-row">${reacts}</div>`:''}</div>`;
   }).join('');
-  wrap.scrollTop = wrap.scrollHeight;
+  if (!list.length) wrap.innerHTML = `<div class="empty-content"><div class="empty-mark">${uiIcon('chat')}</div><h2>${q?'Ничего не найдено':'Начните диалог'}</h2><p>${q?'Измените поисковый запрос.':'Отправьте первое сообщение.'}</p></div>`;
+  wrap.scrollTop = changed || forceBottom || nearBottom ? wrap.scrollHeight : previousTop;
 }
 
 function onMessageInput() {
@@ -320,9 +351,9 @@ async function sendTextMessage() {
     const chat = chats.find(c => c.id === chatId);
     if (chat && !chat.messages.some(m => m.id === message.id)) chat.messages.push(message);
     if (activeChatId === chatId) {
-      if ($('m-inp').value === original) $('m-inp').value = '';
+      if ($('m-inp').value === original) { $('m-inp').value = ''; chatDrafts.delete(chatId); }
       if (replyToId === reply) cancelReply();
-      onMessageInput(); renderMessages();
+      onMessageInput(); renderMessages(true);
     }
     renderChats();
   } catch (e) { showToast(e.message); }
@@ -651,6 +682,7 @@ async function admGrant(action) { try { await api('POST', '/api/admin/grant', { 
 async function admGift(kind) { try { await api('POST', '/api/admin/grant', { targetUserId: $('au').value, action: 'gift', giftKind: kind, giftKey: kind === 'nft' ? $('an').value : $('ar').value, giftNum: $('anum').value }); await refreshAllData(); showToast('Подарок выдан'); } catch (e) { showToast(e.message); } }
 async function admBroadcast() { try { await api('POST', '/api/admin/broadcast', { text: $('acast').value }); closeModal(); await refreshAllData(); showToast('Рассылка отправлена'); } catch (e) { showToast(e.message); } }
 
+document.addEventListener('keydown', e => { if (e.key === '/' && currentUser && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) && $('m-bg').classList.contains('hidden')) { e.preventDefault(); openGlobalSearch(); } if (e.key==='Escape') { if(!$('m-bg').classList.contains('hidden')) closeModal(); else if(!$('global-search-screen').classList.contains('hidden')) closeGlobalSearch(); } });
 window.addEventListener('online', () => { if (token) { connectWS(); refreshAllData().catch(e => showToast(e.message)); } });
 window.addEventListener('offline', () => { $('connection-state').classList.remove('hidden'); if (ws) ws.close(); });
 if (token) bootApp().catch(e => showToast(e.message));
