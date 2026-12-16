@@ -886,6 +886,7 @@ app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || !g.forSale || g.ownerId === req.user.id) return res.status(400).json({ error: 'Лот недоступен' });
   if (!Number.isSafeInteger(g.salePrice) || g.salePrice <= 0) return res.status(400).json({ error: 'Некорректная цена лота' });
+  if (req.body?.expectedPrice !== undefined && req.body.expectedPrice !== g.salePrice) return res.status(409).json({ error: 'Цена изменилась. Выберите лот заново' });
   if (req.user.stars < g.salePrice) return res.status(400).json({ error: 'Недостаточно звёзд ★' });
   const seller = db.users[g.ownerId];
   req.user.stars -= g.salePrice;
