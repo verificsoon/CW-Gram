@@ -754,7 +754,7 @@ async function openAdminPanel(selectedId) {
     openModal(`${modalHead('Управление CW-Gram')}
       <div class="admin-stats">${[['people','Пользователи',data.users.length],['chat','Чаты',data.totalChats],['gift','Подарки',data.totalGifts]].map(([icon,label,n])=>`<div>${uiIcon(icon)}<b>${formatBalance(n)}</b><small>${label}</small></div>`).join('')}</div>
       <section class="admin-card"><h4>Пользователь</h4><input class="tf" id="admin-search" placeholder="Поиск по имени, номеру или @username" oninput="filterAdminUsers(this.value)"><select id="au" class="tf" onchange="syncAdminRating()"></select><div id="adm-user-info"></div></section>
-      <section class="admin-card"><h4>${uiIcon('gem')} CW Market</h4><p class="muted">Выберите покупателя выше. После оплаты выдайте ID — он исчезнет из каталога. Номер заменяет номер входа, юзернейм добавляется к обычному.</p><label for="adm-market">Свободные предложения</label><select class="tf" id="adm-market">${(data.market||[]).filter(p=>p.status==='available').map(p=>`<option value="${esc(p.id)}">${esc(marketIdLabel(p))} · ${p.price} ₽</option>`).join('')||'<option value="">Нет свободных ID</option>'}</select><label class="market-paid"><input id="adm-market-paid" type="checkbox"> Оплата получена</label><button class="btn1" onclick="admMarketGrant()">Подтвердить оплату и выдать</button><a class="market-store-link" href="https://cw-gram-market.fancylinden2.chatgpt.site" target="_blank" rel="noopener">Открыть витрину</a></section>
+      <section class="admin-card"><h4>${uiIcon('gem')} CW Market</h4><p class="muted">Выберите покупателя выше. После оплаты выдайте ID — он исчезнет из каталога. Номер заменяет номер входа, юзернейм добавляется к обычному.</p><label for="adm-market">Свободные предложения</label><select class="tf" id="adm-market">${(data.market||[]).filter(p=>p.status==='available').map(p=>`<option value="${esc(p.id)}">${esc(marketIdLabel(p))} · ${p.price} ₽</option>`).join('')||'<option value="">Нет свободных ID</option>'}</select><label for="adm-market-custom">Или собственный ID (необязательно)</label><input id="adm-market-custom" class="tf" placeholder="@имя или +888 12-345"><label for="adm-market-price">Цена собственного ID (1–20 ₽)</label><input id="adm-market-price" class="tf" type="number" value="15" min="1" max="20"><label class="market-paid"><input id="adm-market-paid" type="checkbox"> Оплата получена</label><button class="btn1" onclick="admMarketGrant()">Подтвердить оплату и выдать</button><a class="market-store-link" href="https://cw-gram-market.fancylinden2.chatgpt.site" target="_blank" rel="noopener">Открыть витрину</a></section>
       <section class="admin-card"><h4>${uiIcon('wallet')} Балансы</h4><label for="as">Количество</label><input id="as" class="tf" type="number" value="500" min="1" placeholder="Количество звёзд / TON"><div class="admin-buttons"><button class="btn1" onclick="admGrant('stars')">Выдать звёзды</button><button class="btn2" onclick="admGrant('starsRefund')">Вернуть звёзды</button><button class="btn2" onclick="admGrant('ton')">Выдать TON</button><button class="btn2" onclick="admGrant('grm')">Выдать GRM</button></div></section>
       <section class="admin-card"><h4>${uiIcon('shield')} Статус аккаунта</h4><div class="admin-buttons"><button id="adm-verified" class="btn2" onclick="admGrant('verified')"></button><button id="adm-premium" class="btn2" onclick="admGrant('premium')"></button><button id="adm-ban" class="btn2 danger" onclick="admGrant('ban')">Блокировка</button></div></section>
       <section class="admin-card admin-rating"><h4>${uiIcon('chart')} Рейтинг профиля</h4><p id="adm-rating-current" class="muted"></p><label for="adm-rating-level">Уровень (от −${data.maxLevel} до ${data.maxLevel})</label><input id="adm-rating-level" class="tf" type="number" min="-${data.maxLevel}" max="${data.maxLevel}" step="1" inputmode="numeric"><button class="btn1" onclick="admSetRating('ratingLevel')">Выдать уровень</button><label for="adm-rating-points">Точные баллы</label><input id="adm-rating-points" class="tf" type="number" min="-${data.maxPoints}" max="${data.maxPoints}" step="1" inputmode="numeric"><button class="btn2" onclick="admSetRating('rating')">Установить баллы</button></section>
@@ -782,11 +782,19 @@ function syncAdminRating() {
 }
 function marketIdLabel(p){return p.type==='number'?'+888 '+p.value.slice(0,2)+'-'+p.value.slice(2):'@'+p.value;}
 async function admMarketGrant(){
- const target=$('au').value,productId=$('adm-market').value,paid=$('adm-market-paid').checked;
+ const target=$('au').value,custom=$('adm-market-custom').value.trim().toLowerCase(),paid=$('adm-market-paid').checked;
+ let productId=$('adm-market').value,customPrice;
+ if(custom){
+   const number=/^\+888(?: (\d{2})-(\d{3})|(\d{5}))$/.exec(custom);
+   if(number)productId='number:'+(number[3]||number[1]+number[2]);
+   else if(/^@?[a-z0-9_]{3,32}$/.test(custom))productId='username:'+custom.replace(/^@/,'');
+   else return showToast('Введите корректный ID');
+   customPrice=Number($('adm-market-price').value);if(!Number.isInteger(customPrice)||customPrice<1||customPrice>20)return showToast('Цена должна быть от 1 до 20 ₽');
+ }
  if(!target||!productId||!paid)return showToast('Выберите покупателя, ID и подтвердите оплату');
  const user=adminUsers.find(u=>u.id===target);
- if(!confirm('Выдать '+$('adm-market').selectedOptions[0].textContent+' пользователю '+user.firstName+' '+user.lastName+'?'))return;
- try{await api('POST','/api/admin/market/grant',{targetUserId:target,productId,paid:true});await refreshAllData();await openAdminPanel(target);showToast('ID выдан, товар снят с продажи');}catch(e){showToast(e.message);}
+ if(!confirm('Выдать '+(custom||$('adm-market').selectedOptions[0].textContent)+' пользователю '+user.firstName+' '+user.lastName+'?'))return;
+ try{await api('POST','/api/admin/market/grant',{targetUserId:target,productId,paid:true,customPrice});await refreshAllData();await openAdminPanel(target);showToast('ID выдан, товар снят с продажи');}catch(e){showToast(e.message);}
 }
 async function admSetRating(action = 'rating') {
   const input = $(action==='ratingLevel'?'adm-rating-level':'adm-rating-points'), target = $('au').value;
