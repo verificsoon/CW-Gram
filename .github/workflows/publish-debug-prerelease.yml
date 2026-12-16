@@ -19,10 +19,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: verificsoon/CW-Gram
-      TAG: v1.0.0-debug.5
-      TESTED_SHA: 44b9937da7a6c1d74dd9865fcfd1cb6b477c2d6e
-      SOURCE_RUN: '49881663856'
-      ARTIFACT_ID: '17038607993'
+      TAG: v1.0.0-debug.8
+      TESTED_SHA: 678b503877533d5797e6030a185e41aba47c47ea
+      SOURCE_RUN: '49885572173'
+      ARTIFACT_ID: '17041555057'
     steps:
       - name: Verify the successful build and artifact
         shell: bash
@@ -37,11 +37,11 @@ jobs:
             echo "Release or tag already exists; refusing to overwrite it."
             exit 1
           fi
-      - name: Download the exact APK from build 5
+      - name: Download the exact APK from build 8
         uses: actions/download-artifact@v4
         with:
           name: CW-Gram-Android-APK
-          run-id: 49881663856
+          run-id: 49885572173
           repository: verificsoon/CW-Gram
           github-token: ${{ github.token }}
           path: dist
@@ -51,24 +51,24 @@ jobs:
           set -euo pipefail
           test -s dist/app-debug.apk
           unzip -tq dist/app-debug.apk
-          cp dist/app-debug.apk dist/CW-Gram-v1.0.0-debug.5.apk
-          (cd dist && sha256sum CW-Gram-v1.0.0-debug.5.apk > SHA256SUMS.txt)
+          cp dist/app-debug.apk dist/CW-Gram-v1.0.0-debug.8.apk
+          (cd dist && sha256sum CW-Gram-v1.0.0-debug.8.apk > SHA256SUMS.txt)
           cat > release-notes.md <<'NOTES'
-          ## COWIN Gram — Debug Preview 5
+          ## COWIN Gram — Debug Preview 8
 
           Тестовая сборка Android (debug), **pre-release**, не production-релиз.
 
-          - APK из успешной сборки [GitHub Actions №5](https://github.com/verificsoon/CW-Gram/actions/runs/49881663856).
-          - Исходный commit: 44b9937da7a6c1d74dd9865fcfd1cb6b477c2d6e.
+          - APK из успешной сборки [GitHub Actions №8](https://github.com/verificsoon/CW-Gram/actions/runs/49885572173).
+          - Исходный commit: 678b503877533d5797e6030a185e41aba47c47ea.
           - Синтаксические проверки и 8 из 8 unit-тестов пройдены.
-          - Изменения: проверки авторизации и сессий, приватность, WebSocket, адаптивный интерфейс.
-          - APK использует существующий сервер по HTTPS; Pull Request #1 ещё не слит, работа нового backend на production не проверена.
+          - Новый графитовый интерфейс COWIN, экран авторизации, адаптивные чаты, улучшенная навигация, состояния сети и черновики.\n          - [Проверки UI в Chromium](https://github.com/verificsoon/CW-Gram/actions/runs/49885572181) прошли на 320×640, 393×852 и 1440×900.
+          - APK использует существующий сервер по HTTPS; обновление интерфейса на сервере проводится отдельно. Полная миграция backend в Pull Request #1 ещё не развёрнута на production.
           - На реальном Android данная сборка ещё не тестировалась. Не использовать для конфиденциальной переписки до проверки безопасности.
 
           APK доступен в Assets; контрольная сумма SHA-256 в SHA256SUMS.txt.
           NOTES
-          gh release create "$TAG" dist/CW-Gram-v1.0.0-debug.5.apk dist/SHA256SUMS.txt \
+          gh release create "$TAG" dist/CW-Gram-v1.0.0-debug.8.apk dist/SHA256SUMS.txt \
             --target "$TESTED_SHA" --draft --prerelease \
-            --title "CW-Gram — Debug Preview 5" --notes-file release-notes.md
+            --title "CW-Gram — Debug Preview 8" --notes-file release-notes.md
           gh release edit "$TAG" --draft=false --prerelease=true
           gh release view "$TAG" --json url,isPrerelease,isDraft,assets
