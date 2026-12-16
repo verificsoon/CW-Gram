@@ -4,7 +4,8 @@ const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { ratingOf, parseRating, addRating, pointsForLevel } = require('./rating');
+const { ratingOf, parseRating, addRating, pointsForLevel, MAX_POINTS, maxLevel } = require('./rating');
+const { parseCwNumber } = require('./phone');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -228,7 +229,7 @@ function saveDB() {
 const app = express();
 app.disable('x-powered-by');
 app.get('/healthz', (_req, res) => {
-  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.9' });
+  res.set('Cache-Control', 'no-store').json({ ok: true, version: '1.0.0-debug.10' });
 });
 app.use(express.json({ limit: '16mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -254,7 +255,7 @@ function pushToChat(chat, event, payload, excludeUserId = null) {
 }
 
 function notifyRating(user) {
-  const payload = { userId: user.id, rating: ratingOf(user) };
+  const payload = { userId: user.id, rating: ratingOf(user), verified: !!user.verified, premium: !!user.premium };
   const viewers = new Set([user.id]);
   for (const id of user.contacts || []) viewers.add(id);
   for (const viewer of Object.values(db.users)) if ((viewer.contacts || []).includes(user.id)) viewers.add(viewer.id);
@@ -382,8 +383,10 @@ function sanitizePublicUser(u, viewerId) {
 // ==================== АВТОРИЗАЦИЯ И СЕССИИ ====================
 app.post('/api/auth/register', (req, res) => {
   const { phone, firstName, lastName = '', username = '', bio = '', avatar = null, password, cloudPassword } = req.body;
-  const norm = normPhone(phone);
-  if (!norm || !firstName?.trim() || !password || !cloudPassword) {
+  const cw = parseCwNumber(phone);
+  if (!cw) return res.status(400).json({ error: 'Выберите номер CW-Gram: +888 12-345' });
+  const norm = cw.norm;
+  if (!firstName?.trim() || !password || !cloudPassword) {
     return res.status(400).json({ error: 'Заполните номер, имя, пароль и облачный пароль' });
   }
   if (Object.values(db.users).some(u => u.normPhone === norm)) {
@@ -401,7 +404,7 @@ app.post('/api/auth/register', (req, res) => {
   const c = hashSecret(cloudPassword);
   const id = 'u_' + uid().slice(0, 8);
   const user = {
-    id, phone: phone.trim(), normPhone: norm, firstName: firstName.trim(), lastName: lastName.trim(),
+    id, phone: cw.display, normPhone: norm, firstName: firstName.trim(), lastName: lastName.trim(),
     username: cleanUser, bio: bio.trim(), birthday: '', address: '', avatar, color: '#45c4cc',
     passHash: p.hash, passSalt: p.salt, cloudHash: c.hash, cloudSalt: c.salt,
     role: 'user', verified: false, premium: false, banned: false, stars: 0, ton: 0,
@@ -501,6 +504,12 @@ app.patch('/api/profile/security', requireAuth, (req, res) => {
   if (!verifySecret(currentPassword || '', u.passSalt, u.passHash)) {
     return res.status(401).json({ error: 'Текущий пароль неверен' });
   }
+  let nextPhone = null;
+  if (newPhone !== undefined) {
+    nextPhone = parseCwNumber(newPhone);
+    if (!nextPhone) return res.status(400).json({ error: 'Номер должен иметь формат +888 12-345' });
+    if (Object.values(db.users).some(x => x.id !== u.id && x.normPhone === nextPhone.norm)) return res.status(409).json({ error: 'Этот номер уже занят' });
+  }
   if (newPassword) {
     const p = hashSecret(newPassword);
     u.passHash = p.hash; u.passSalt = p.salt;
@@ -509,13 +518,7 @@ app.patch('/api/profile/security', requireAuth, (req, res) => {
     const c = hashSecret(newCloudPassword);
     u.cloudHash = c.hash; u.cloudSalt = c.salt;
   }
-  if (newPhone) {
-    const n = normPhone(newPhone);
-    if (!n || Object.values(db.users).some(x => x.id !== u.id && x.normPhone === n)) {
-      return res.status(409).json({ error: 'Номер некорректен или занят' });
-    }
-    u.phone = newPhone.trim(); u.normPhone = n;
-  }
+  if (nextPhone) { u.phone = nextPhone.display; u.normPhone = nextPhone.norm; }
   saveDB();
   res.json({ user: sanitizeSelf(u) });
 });
@@ -880,6 +883,22 @@ app.post('/api/gifts/:uid/pin', requireAuth, (req, res) => {
   res.json({ gift: g });
 });
 
+app.post('/api/gifts/:uid/convert', requireAuth, (req, res) => {
+  const gift = Object.hasOwn(db.gifts,req.params.uid) ? db.gifts[req.params.uid] : null;
+  if (!gift || gift.ownerId !== req.user.id || gift.isNft || gift.forSale) return res.status(400).json({ error:'Этот подарок нельзя обменять' });
+  const template = REGULAR_GIFTS.find(g => g.id === gift.regularId);
+  if (!template) return res.status(400).json({ error:'Неизвестный подарок' });
+  const amount = Math.floor(template.stars * 0.8);
+  if (req.user.stars + amount > MAX_POINTS) return res.status(400).json({error:'Достигнут предел баланса'});
+  delete db.gifts[gift.uid];
+  req.user.stars += amount;
+  addRating(req.user, -amount);
+  (req.user.starHistory ||= []).unshift({title:`Обмен подарка: ${gift.name}`,amount:`+${amount} ★`,delta:amount,at:Date.now()});
+  saveDB();
+  notifyRating(req.user);
+  res.json({stars:req.user.stars,rating:ratingOf(req.user),amount});
+});
+
 app.post('/api/gifts/:uid/sale', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || g.ownerId !== req.user.id) return res.status(403).json({ error: 'Не ваш подарок' });
@@ -944,7 +963,7 @@ app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName, username: u.username,
     stars: u.stars, ton: u.ton, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role, rating: ratingOf(u)
   }));
-  res.json({ users, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
+  res.json({ users, maxLevel, maxPoints:MAX_POINTS, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
 });
 
 app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
@@ -959,12 +978,18 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
     const previous = ratingOf(target).points;
     target.ratingPoints = points;
     auditDetails = `Рейтинг: ${previous} → ${points} (${target.firstName})`;
-  } else if (action === 'stars') {
-    const amt = parseInt(amount, 10) || 0;
-    target.stars += amt;
-    target.starHistory.unshift({ title: 'Начисление системой', amount: `+${amt} ★`, at: Date.now() });
+  } else if (action === 'stars' || action === 'starsRefund') {
+    const amt = parseRating(amount);
+    if (amt === null || amt <= 0 || (action === 'stars' && target.stars + amt > MAX_POINTS) || (action === 'starsRefund' && target.stars < amt)) return res.status(400).json({ error: 'Некорректная сумма или недостаточный баланс' });
+    const delta = action === 'starsRefund' ? -amt : amt;
+    target.stars += delta;
+    if (action === 'starsRefund') addRating(target, -amt);
+    (target.starHistory ||= []).unshift({ title: action === 'starsRefund' ? 'Возврат звёзд' : 'Начисление системой', amount: `${delta>0?'+':''}${delta} ★`, delta, at: Date.now() });
+    auditDetails = `Звёзды: ${delta>0?'+':''}${delta} (${target.firstName})`;
   } else if (action === 'ton') {
-    target.ton = (target.ton || 0) + (parseFloat(amount) || 0);
+    const amt = Number(amount);
+    if (!Number.isFinite(amt) || amt <= 0 || amt > MAX_POINTS || (target.ton||0) + amt > MAX_POINTS) return res.status(400).json({ error: 'Некорректная сумма TON' });
+    target.ton = (target.ton || 0) + amt;
   } else if (action === 'verified') {
     target.verified = !target.verified;
   } else if (action === 'premium') {
@@ -987,7 +1012,7 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   db.adminAudit.unshift({ id: uid(), adminId: req.user.id, action, targetUserId: target.id, details: auditDetails, createdAt: Date.now() });
   saveDB();
   pushToUser(target.id, 'user:update', sanitizeSelf(target));
-  if (action === 'rating' || action === 'ratingLevel') notifyRating(target);
+  if (['rating','ratingLevel','starsRefund','verified','premium'].includes(action)) notifyRating(target);
   res.json({ ok: true, target: sanitizeSelf(target) });
 });
 

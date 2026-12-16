@@ -20,8 +20,33 @@ function showToast(m) {
   const t = $('toast'); t.textContent = m; t.classList.remove('hidden');
   clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.add('hidden'), 2400);
 }
-function openModal(h) { $('m-sheet').innerHTML = h; $('m-bg').classList.remove('hidden'); }
+function openModal(h, mode = '') { $('m-sheet').classList.toggle('screen-sheet',mode==='screen'); $('m-sheet').classList.toggle('wide-sheet',mode==='admin'); $('m-sheet').innerHTML = h; $('m-sheet').scrollTop=0; $('m-bg').classList.remove('hidden'); }
 function closeModal() { $('m-bg').classList.add('hidden'); }
+
+const SUPPORT_URL = 'https://t.me/cowinbog';
+function modalHead(title, back = 'closeModal()') {
+  return `<header class="sheet-heading"><button class="sheet-icon" aria-label="Назад" onclick="${back}">${uiIcon('back')}</button><h3>${esc(title)}</h3><button class="sheet-icon" aria-label="Закрыть" onclick="closeModal()">${uiIcon('close')}</button></header>`;
+}
+function verifiedBadge(user, interactive = true) {
+  const badge = user?.verified ? (interactive ? `<button class="verified-badge" title="Аккаунт подтверждён" aria-label="Аккаунт подтверждён" onclick="event.stopPropagation();openVerificationModal()">${uiIcon('verified')}</button>` : `<span class="verified-badge" title="Аккаунт подтверждён">${uiIcon('verified')}</span>`) : '';
+  return `<span class="identity-badge" data-verified-user="${esc(user?.id)}" data-interactive="${interactive}">${badge}</span>`;
+}
+function premiumBadge(user) {
+  return `<span class="identity-badge" data-premium-user="${esc(user?.id)}">${user?.premium?`<span class="premium-badge" title="COWIN Aura">${uiIcon('aura')}</span>`:''}</span>`;
+}
+function openVerificationModal() {
+  openModal(`<div class="verification-dialog"><div class="verification-mark">${uiIcon('verified')}</div><h3>Аккаунт подтверждён</h3><button class="btn1" onclick="closeModal()">OK</button></div>`);
+}
+function formatNumberSuffix(el) {
+  const d = el.value.replace(/\D/g,'').slice(0,5);
+  el.value = d.length>2 ? d.slice(0,2)+'-'+d.slice(2) : d;
+}
+function cwNumberValue(id, optional = false) {
+  const suffix = $(id).value.trim();
+  if (!suffix && optional) return undefined;
+  if (!/^\d{2}-\d{3}$/.test(suffix)) throw new Error('Введите пять цифр номера: +888 12-345');
+  return '+888 '+suffix;
+}
 
 async function api(method, url, body = null) {
   const headers = { 'Content-Type': 'application/json' };
@@ -77,7 +102,7 @@ async function handleLogin() {
 async function handleRegister() {
   try {
     const res = await api('POST', '/api/auth/register', {
-      phone: $('r-phone').value, firstName: $('r-first').value, lastName: $('r-last').value,
+      phone: cwNumberValue('r-phone'), firstName: $('r-first').value, lastName: $('r-last').value,
       username: $('r-user').value, bio: $('r-bio').value, avatar: regAva,
       password: $('r-pass').value, cloudPassword: $('r-cloud').value
     });
@@ -218,14 +243,17 @@ function ratingBadge(u, interactive = true) {
   const cls = 'rating-badge ' + (r.level < 0 ? 'rating-negative' : r.level === 0 ? 'rating-neutral' : r.level >= 5 ? 'rating-high' : 'rating-positive');
   return interactive ? `<button class="${cls}" title="${label}" aria-label="${label}" data-rating-user="${esc(u?.id)}" data-rating="${r.points},${r.level},${r.floor},${r.next ?? ''}" onclick="event.stopPropagation();showRating(this)"><span>${r.level}</span></button>` : `<span class="${cls} small-rating" title="${label}"><span>${r.level}</span></span>`;
 }
-function updateRatingDisplay({userId,rating}) {
+function updateRatingDisplay({userId,rating,verified,premium}) {
   if (!rating || !currentUser) return;
-  if (currentUser.id === userId) currentUser.rating = rating;
-  for (const chat of chats) if (chat.peer?.id === userId) chat.peer.rating = rating;
-  for (const contact of contacts) if (contact.id === userId) contact.rating = rating;
+  const update = u => { u.rating=rating; if(typeof verified==='boolean') u.verified=verified; if(typeof premium==='boolean') u.premium=premium; };
+  if (currentUser.id === userId) update(currentUser);
+  for (const chat of chats) if (chat.peer?.id === userId) update(chat.peer);
+  for (const contact of contacts) if (contact.id === userId) update(contact);
   for (const badge of document.querySelectorAll('[data-rating-user]')) {
     if (badge.dataset.ratingUser === userId) badge.outerHTML = ratingBadge({id:userId,rating});
   }
+  if(typeof verified==='boolean') for(const badge of document.querySelectorAll('[data-verified-user]')) if(badge.dataset.verifiedUser===userId) badge.outerHTML=verifiedBadge({id:userId,verified},badge.dataset.interactive==='true');
+  if(typeof premium==='boolean') for(const badge of document.querySelectorAll('[data-premium-user]')) if(badge.dataset.premiumUser===userId) badge.outerHTML=premiumBadge({id:userId,premium});
   renderChats(); renderContacts();
 }
 function showRating(el) {
@@ -233,7 +261,7 @@ function showRating(el) {
   const next = Number(nextRaw), value = Number(points), start = Number(floor);
   const progress = nextRaw ? Math.max(0,Math.min(100,(value-start)/(next-start)*100)) : 100;
   const badge = ratingBadge({rating:{points:value,level:Number(level),floor:start,next:nextRaw?next:null}},false);
-  openModal(`<div class="rating-detail"><div class="rating-medal">${badge}</div><h3>Уровень ${Number(level)}</h3><div class="muted">Рейтинг профиля</div><div class="rating-points">${value.toLocaleString('ru-RU')} ★</div><div class="rating-progress" role="progressbar" aria-label="Прогресс уровня" aria-valuenow="${Math.round(progress)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></div><p class="muted">${nextRaw ? (next-value).toLocaleString('ru-RU')+' ★ до уровня '+(Number(level)+1) : 'Максимальный уровень'}</p><div class="rating-explainer"><strong>Как работает рейтинг?</strong><p>Уровень зависит от звёзд, потраченных на подарки и коллекционные предметы. Изменения администратора тоже учитываются. Баланс звёзд и рейтинг — разные вещи.</p></div></div>`);
+  openModal(`<div class="rating-detail"><div class="rating-medal">${badge}</div><h3>Уровень ${Number(level)}</h3><div class="muted">Рейтинг профиля</div><div class="rating-points">${uiIcon('star')} ${value.toLocaleString('ru-RU')}</div><div class="rating-progress" role="progressbar" aria-label="Прогресс уровня" aria-valuenow="${Math.round(progress)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${progress}%"></span></div><p class="muted">${nextRaw ? (next-value).toLocaleString('ru-RU')+' ★ до уровня '+(Number(level)+1) : 'Достигнут технический предел'}</p><div class="rating-explainer"><strong>Как работает рейтинг?</strong><p>Покупка подарков и коллекционных предметов повышает рейтинг. Возврат звёзд или обмен подарка снижает его. Баланс и рейтинг — разные вещи.</p></div></div>`);
 }
 function giftImgHtml(g, sz = 56) {
   if (g.isNft && g.slug) return `<img src="https://nft.fragment.com/gift/${esc(g.slug)}-${g.sampleId || 1}.medium.jpg" style="width:${sz}px;height:${sz}px;object-fit:contain;border-radius:10px;position:relative;z-index:2;" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"><div style="display:none;width:${sz}px;height:${sz}px;align-items:center;justify-content:center;font-size:${Math.round(sz*0.65)}px;position:relative;z-index:2;">${esc(g.emoji||'🎁')}</div>`;
@@ -291,7 +319,7 @@ function renderChats() {
     const ava = c.type === 'saved' ? uiIcon('bookmark') : (c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc((c.title[0] || 'C').toUpperCase()));
     const color = /^#[0-9a-f]{6}$/i.test(c.color||'') ? c.color : '#455259';
     const time = last ? (new Date(last.createdAt).toDateString() === new Date().toDateString() ? fmtTime(last.createdAt) : new Date(last.createdAt).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})) : '';
-    return `<button class="c-row ${activeChatId === c.id ? 'is-active':''}" data-chat-id="${esc(c.id)}" onclick="openChat(this.dataset.chatId)" aria-current="${activeChatId===c.id?'true':'false'}"><span class="ava" style="background-color:${color}">${ava}${c.peer?.online?'<span class="online-dot"></span>':''}</span><span class="c-mid"><span class="c-r1"><span class="c-title"><span class="c-name">${esc(c.title)}</span>${c.peer?.verified?'<span class="v-badge" title="Проверен">✔</span>':''} ${c.peer?.rating?.level ? ratingBadge(c.peer,false) : ''} ${c.muted?uiIcon('mute'):''}</span><span class="c-time">${last&&last.senderId===currentUser.id?'<span style="color:var(--cyan)">'+(last.readBy?.length>1?'✓✓':'✓')+'</span>':''} ${esc(time)} ${c.pinned?uiIcon('pin'):''}</span></span><span class="c-r1" style="margin:0;"><span class="c-sub">${esc(sub)}</span>${c.unread?`<span class="badge-cnt">${c.unread}</span>`:''}</span></span></button>`;
+    return `<button class="c-row ${activeChatId === c.id ? 'is-active':''}" data-chat-id="${esc(c.id)}" onclick="openChat(this.dataset.chatId)" aria-current="${activeChatId===c.id?'true':'false'}"><span class="ava" style="background-color:${color}">${ava}${c.peer?.online?'<span class="online-dot"></span>':''}</span><span class="c-mid"><span class="c-r1"><span class="c-title"><span class="c-name">${esc(c.title)}</span>${verifiedBadge(c.peer,false)} ${premiumBadge(c.peer)} ${c.peer ? ratingBadge(c.peer,false) : ''} ${c.muted?uiIcon('mute'):''}</span><span class="c-time">${last&&last.senderId===currentUser.id?'<span style="color:var(--cyan)">'+uiIcon(last.readBy?.length>1?'checks':'check')+'</span>':''} ${esc(time)} ${c.pinned?uiIcon('pin'):''}</span></span><span class="c-r1" style="margin:0;"><span class="c-sub">${esc(sub)}</span>${c.unread?`<span class="badge-cnt">${c.unread}</span>`:''}</span></span></button>`;
   }).join('') : `<div class="empty-content"><div class="empty-mark">${uiIcon(activeFolder==='archived'?'archive':'chat')}</div><h2>${activeFolder==='archived'?'Архив пуст':'Чатов пока нет'}</h2><p>${activeFolder==='archived'?'Архивированные переписки появятся здесь.':'Найдите человека, чтобы начать переписку.'}</p>${activeFolder==='archived'?'':'<button class="btn2" onclick="openGlobalSearch()">Найти человека</button>'}</div>`;
 }
 function openChatsMenu() { openModal(`<h3 style="margin-bottom:12px;">Меню</h3><button class="btn2" style="margin-bottom:8px;" onclick="closeModal();openNewChatModal()">Создать группу / канал</button><button class="btn2" onclick="closeModal();joinByCodePrompt()">Войти по коду</button>`); }
@@ -314,7 +342,7 @@ function openChat(id) {
   if (activeChatId !== id) $('m-inp').value = chatDrafts.get(id) || '';
   activeChatId = id; $('msgs-list').dataset.chatId = '';
   c.unread = 0; api('POST', `/api/chats/${id}/read`).catch(() => {}); renderAll();
-  $('r-name').innerHTML = `<span class="room-name-text">${esc(c.title)}</span>${c.peer ? ratingBadge(c.peer) : ''}`; $('r-sub').textContent = c.type === 'saved' ? 'облачное хранилище' : c.type === 'dm' ? fmtLast(c.peer) : `${c.members.length} участн.`;
+  $('r-name').innerHTML = `<span class="room-name-text">${esc(c.title)}</span>${c.peer ? verifiedBadge(c.peer)+premiumBadge(c.peer)+ratingBadge(c.peer) : ''}`; $('r-sub').textContent = c.type === 'saved' ? 'облачное хранилище' : c.type === 'dm' ? fmtLast(c.peer) : `${c.members.length} участн.`;
   $('r-ava').style.background = c.color || '#45c4cc'; $('r-ava').innerHTML = c.type === 'saved' ? uiIcon('bookmark') : (c.avatar ? `<img src="${esc(c.avatar)}">` : esc((c.title[0] || 'C').toUpperCase()));
   clearSelection(); cancelReply(); closeChatSearch(); renderPinnedBar(c); $('chat-room').classList.remove('hidden'); renderMessages(true); onMessageInput();
 }
@@ -332,15 +360,16 @@ function renderMessages(forceBottom = false) {
   const previousTop = wrap.scrollTop, changed = wrap.dataset.chatId !== c.id;
   wrap.dataset.chatId = c.id;
   let previousDay = '';
-  wrap.innerHTML = list.map(m => {
+  wrap.innerHTML = list.map((m,i) => {
     const day = m.createdAt ? new Date(m.createdAt).toDateString() : '';
     const separator = day && day !== previousDay ? '<div class="msg-day">'+esc(fmtDay(m.createdAt))+'</div>' : '';
     previousDay = day;
     if (m.type === 'system') return separator + `<div class="msg sys">${esc(m.text)}</div>`;
+    const grouped = !separator && list[i-1]?.senderId === m.senderId && list[i-1]?.type !== 'system';
     const isOut = m.senderId === currentUser.id, rep = m.replyToId ? c.messages.find(x => x.id === m.replyToId) : null;
     const reacts = Object.entries(m.reactions || {}).filter(([em, ids]) => REACTS.includes(em) && Array.isArray(ids)).map(([em, ids]) => `<span class="r-tag" onclick="event.stopPropagation();reactMsg('${m.id}','${em}')">${em} ${ids.length}</span>`).join('');
     let b = '';
-    if (!isOut && ['group','channel'].includes(c.type)) {
+    if (!grouped && !isOut && ['group','channel'].includes(c.type)) {
       const sender = c.members.find(member=>member.id === m.senderId);
       if (sender?.name) b += '<div class="msg-sender">'+esc(sender.name)+'</div>';
     }
@@ -349,10 +378,10 @@ function renderMessages(forceBottom = false) {
     if (m.type === 'photo' && m.mediaUrl) b += `<img class="m-img" src="${esc(m.mediaUrl)}">`;
     if (m.type === 'video' && m.mediaUrl) b += `<video class="m-video" src="${esc(m.mediaUrl)}" controls></video>`;
     if (m.type === 'voice' && m.mediaUrl) b += `<audio controls src="${esc(m.mediaUrl)}" style="max-width:210px;height:34px;"></audio>`;
-    if (m.type === 'file' && m.mediaUrl) b += `<a href="${esc(m.mediaUrl)}" download="${esc(m.fileName||'file')}" style="color:var(--cyan);font-weight:600;display:block;margin-bottom:4px;">📎 ${esc(m.fileName||'Файл')}</a>`;
+    if (m.type === 'file' && m.mediaUrl) b += `<a href="${esc(m.mediaUrl)}" download="${esc(m.fileName||'file')}" style="color:var(--cyan);font-weight:600;display:block;margin-bottom:4px;">${uiIcon('file')} ${esc(m.fileName||'Файл')}</a>`;
     if (m.type === 'gift' && m.giftSnapshot) { const g = m.giftSnapshot; b += `<div style="padding:10px;border-radius:12px;background:linear-gradient(135deg,${g.bg[0]},${g.bg[1]});text-align:center;margin-bottom:4px;"><div style="display:flex;justify-content:center;margin-bottom:4px;">${giftImgHtml(g,60)}</div><div style="font-weight:700;color:#fff;font-size:13px;">${esc(g.name)} ${g.isNft?'#'+g.num:''}</div></div>`; }
     if (m.text) b += `<span>${esc(m.text).replace(/@(\w+)/g, '<span style="color:var(--cyan);font-weight:600;">@$1</span>')}</span>`;
-    return separator + `<div id="msg_${m.id}" class="msg ${isOut?'out':'in'} ${selectedMsgIds.has(m.id)?'selected':''}" onclick="onMsgClick('${m.id}')">${b}<span class="m-meta">${c.type==='channel'?`👁️ ${m.views||1} `:''}${m.edited?'изм. ':''}${fmtTime(m.createdAt)} ${isOut?(m.readBy?.length>1?'✓✓':'✓'):''}</span>${reacts?`<div class="r-row">${reacts}</div>`:''}</div>`;
+    return separator + `<div id="msg_${m.id}" class="msg ${grouped?'grouped':''} ${isOut?'out':'in'} ${selectedMsgIds.has(m.id)?'selected':''}" onclick="onMsgClick('${m.id}')">${b}<span class="m-meta">${c.type==='channel'?`${uiIcon('eye')} ${m.views||1} `:''}${m.edited?'изм. ':''}${fmtTime(m.createdAt)} ${isOut?uiIcon(m.readBy?.length>1?'checks':'check'):''}</span>${reacts?`<div class="r-row">${reacts}</div>`:''}</div>`;
   }).join('');
   if (!list.length) wrap.innerHTML = `<div class="empty-content"><div class="empty-mark">${uiIcon('chat')}</div><h2>${q?'Ничего не найдено':'Начните диалог'}</h2><p>${q?'Измените поисковый запрос.':'Отправьте первое сообщение.'}</p></div>`;
   wrap.scrollTop = changed || forceBottom || nearBottom ? wrap.scrollHeight : previousTop;
@@ -383,7 +412,7 @@ async function sendTextMessage() {
   } catch (e) { showToast(e.message); }
   finally { sending = false; $('btn-send').disabled = false; }
 }
-function openAttachMenu() { openModal(`<h3 style="margin-bottom:12px;">Прикрепить</h3><button class="btn2" style="margin-bottom:8px;" onclick="closeModal();$('c-media-file').click()">📷 Фото / Видео</button><button class="btn2" onclick="closeModal();$('c-doc-file').click()">📄 Файл</button>`); }
+function openAttachMenu() { openModal(`<h3 style="margin-bottom:12px;">Прикрепить</h3><button class="btn2" style="margin-bottom:8px;" onclick="closeModal();$('c-media-file').click()">${uiIcon('camera')} Фото / Видео</button><button class="btn2" onclick="closeModal();$('c-doc-file').click()">${uiIcon('file')} Файл</button>`); }
 function uploadChatMedia(inp) {
   const f = inp.files[0]; if (!f || !activeChatId) return; const chatId = activeChatId, reply = replyToId; const r = new FileReader();
   if (f.size > 12 * 1024 * 1024) return showToast('Файл больше 12 МБ');
@@ -417,7 +446,8 @@ function toggleStickers() {
 function onMsgClick(mid) {
   if (selectedMsgIds.size > 0) return toggleSelectMsg(mid);
   const m = chats.find(x => x.id === activeChatId)?.messages.find(x => x.id === mid); if (!m) return;
-  const isOut = m.senderId === currentUser.id;
+  const grouped = !separator && list[i-1]?.senderId === m.senderId && list[i-1]?.type !== 'system';
+    const isOut = m.senderId === currentUser.id;
   openModal(`<div style="display:flex;justify-content:space-around;font-size:24px;margin-bottom:14px;">${REACTS.map(r=>`<span style="cursor:pointer" onclick="reactMsg('${mid}','${r}');closeModal();">${r}</span>`).join('')}</div><button class="btn2" style="margin-bottom:6px;" onclick="replyMsg('${mid}')">↩️ Ответить</button><button class="btn2" style="margin-bottom:6px;" onclick="copyMsg('${mid}')">📋 Копировать</button><button class="btn2" style="margin-bottom:6px;" onclick="pinMsg('${mid}')">📌 Закрепить</button><button class="btn2" style="margin-bottom:6px;" onclick="closeModal();toggleSelectMsg('${mid}')">☑️ Выбрать</button>${isOut&&m.text?`<button class="btn2" style="margin-bottom:6px;" onclick="editMsgPrompt('${mid}')">✏️ Изменить</button>`:''}<button class="btn2" style="color:var(--red);margin-bottom:6px;" onclick="delMsg('${mid}',false)">🗑️ Удалить у себя</button>${isOut?`<button class="btn2" style="color:var(--red);" onclick="delMsg('${mid}',true)">🗑️ Удалить у всех</button>`:''}`);
 }
 async function reactMsg(mid, emoji) { await api('POST', `/api/chats/${activeChatId}/messages/${mid}/react`, { emoji }); }
@@ -443,9 +473,9 @@ function openActiveChatInfo() { const c = chats.find(x => x.id === activeChatId)
 function renderContacts() {
   const q = ($('contacts-search')?.value || '').toLowerCase();
   const list = contacts.filter(u => (`${u.firstName} ${u.lastName} ${u.username} ${u.phone||''}`).toLowerCase().includes(q));
-  $('contacts-list').innerHTML = list.length ? list.map(u => `<div class="c-row" onclick="openPeerProfile('${u.id}')"><div class="ava" style="background:${u.color||'#45c4cc'}">${u.avatar?`<img src="${esc(u.avatar)}">`:esc((u.firstName[0]||'U').toUpperCase())}${u.online?'<span class="online-dot"></span>':''}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)} ${u.verified?'<span class="v-badge">✔</span>':''} ${u.premium?'⭐':''} ${ratingBadge(u)}</div><div class="c-sub">${esc(fmtLast(u))}</div></div></div>`).join('') : `<div style="text-align:center;color:var(--muted);padding:38px 20px;font-size:14px;">Контактов пока нет</div>`;
+  $('contacts-list').innerHTML = list.length ? list.map(u => `<div class="c-row" onclick="openPeerProfile('${u.id}')"><div class="ava" style="background:${u.color||'#45c4cc'}">${u.avatar?`<img src="${esc(u.avatar)}">`:esc((u.firstName[0]||'U').toUpperCase())}${u.online?'<span class="online-dot"></span>':''}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)} ${verifiedBadge(u)} ${premiumBadge(u)} ${ratingBadge(u)}</div><div class="c-sub">${esc(fmtLast(u))}</div></div></div>`).join('') : `<div style="text-align:center;color:var(--muted);padding:38px 20px;font-size:14px;">Контактов пока нет</div>`;
   $('blocked-section').classList.toggle('hidden', blockedUsers.length === 0);
-  $('blocked-list').innerHTML = blockedUsers.map(u => `<div class="c-row" onclick="toggleBlockPeer('${u.id}')"><div class="ava" style="background:#555">${esc((u.firstName[0]||'U').toUpperCase())}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)}</div><div class="c-sub" style="color:var(--red);">Нажмите для разблокировки</div></div></div>`).join('');
+  $('blocked-list').innerHTML = blockedUsers.map(u => `<div class="c-row" onclick="toggleBlockPeer('${u.id}')"><div class="ava" style="background:#555">${esc((u.firstName[0]||'U').toUpperCase())}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)} ${verifiedBadge(u)} ${premiumBadge(u)} ${ratingBadge(u)}</div><div class="c-sub" style="color:var(--red);">Нажмите для разблокировки</div></div></div>`).join('');
 }
 function openAddContactModal() { openModal(`<h3 style="margin-bottom:12px;">Добавить контакт</h3><div class="fg"><input id="ac-q" class="tf" placeholder="Телефон или @username"/></div><button class="btn1" onclick="doAddContact()">Добавить</button>`); }
 async function doAddContact() { try { await api('POST','/api/contacts',{query:$('ac-q').value}); closeModal(); await refreshAllData(); showToast('Контакт добавлен'); } catch(e){showToast(e.message);} }
@@ -459,13 +489,13 @@ async function openPeerProfile(uid) {
     const ava = u.avatar ? `<img src="${esc(u.avatar)}">` : esc((u.firstName[0] || 'U').toUpperCase());
     $('peer-profile-body').innerHTML = `
       <div class="p-hero"><div class="orbit-box">${orb}<div class="orbit-ava" style="background:${u.color||'#45c4cc'}">${ava}</div></div>
-        <div class="profile-display-name">${esc(u.firstName)} ${esc(u.lastName)} ${u.verified?'<span class="v-badge">✔</span>':''} ${u.premium?'⭐':''} ${ratingBadge(u)}</div>
+        <div class="profile-display-name">${esc(u.firstName)} ${esc(u.lastName)} ${verifiedBadge(u)} ${premiumBadge(u)} ${ratingBadge(u)}</div>
         <div class="muted" style="font-size:13px;margin-top:3px;">${esc(fmtLast(u))}</div>
       </div>
       <div class="p-actions">
-        <button class="p-act" onclick="startDm('${u.id}')"><span>💬</span>Написать</button>
-        <button class="p-act" onclick="toggleContactPeer('${u.id}',${res.isContact})"><span>${res.isContact?'✖️':'➕'}</span>${res.isContact?'Удалить':'В контакты'}</button>
-        <button class="p-act" onclick="openPeerGiftShop('${u.id}')"><span>🎁</span>Подарок</button>
+        <button class="p-act" onclick="startDm('${u.id}')">${uiIcon('chat')}Написать</button>
+        <button class="p-act" onclick="toggleContactPeer('${u.id}',${res.isContact})">${uiIcon(res.isContact?'close':'plus')}${res.isContact?'Удалить':'В контакты'}</button>
+        <button class="p-act" onclick="openPeerGiftShop('${u.id}')">${uiIcon('gift')}Подарок</button>
       </div>
       ${res.channel?`<div class="card-blk"><div style="font-size:13px;font-weight:700;color:var(--cyan);margin-bottom:4px;">Канал • ${res.channel.subscribers} подп.</div><div style="font-weight:600;">${esc(res.channel.title)}</div></div>`:''}
       <div class="card-blk">
@@ -509,7 +539,7 @@ async function performSearch(q, version) {
   const res = await api('GET', '/api/search?q=' + encodeURIComponent(q));
   if (version !== searchVersion) return;
   let h = '';
-  if (res.users.length) h += `<div class="sec-hdr">Люди</div>` + res.users.map(u => `<div class="c-row" onclick="closeGlobalSearch();openPeerProfile('${u.id}')"><div class="ava sm" style="background:${u.color}">${esc(u.firstName[0])}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)}</div><div class="c-sub">${esc(u.username)}</div></div></div>`).join('');
+  if (res.users.length) h += `<div class="sec-hdr">Люди</div>` + res.users.map(u => `<div class="c-row" onclick="closeGlobalSearch();openPeerProfile('${u.id}')"><div class="ava sm" style="background:${u.color}">${esc(u.firstName[0])}</div><div class="c-mid"><div class="c-title">${esc(u.firstName)} ${esc(u.lastName)} ${verifiedBadge(u)} ${premiumBadge(u)} ${ratingBadge(u)}</div><div class="c-sub">${esc(u.username)}</div></div></div>`).join('');
   if (res.chats.length) h += `<div class="sec-hdr">Чаты и каналы</div>` + res.chats.map(c => `<div class="c-row" onclick="closeGlobalSearch();joinOrOpen('${c.id}',${c.isMember})"><div class="ava sm" style="background:#45c4cc">${esc(c.title[0])}</div><div class="c-mid"><div class="c-title">${esc(c.title)}</div><div class="c-sub">${c.type} • ${c.membersCount} участн.</div></div></div>`).join('');
   if (res.messages.length) h += `<div class="sec-hdr">Сообщения</div>` + res.messages.map(m => `<div class="c-row" onclick="closeGlobalSearch();openChat('${m.chatId}')"><div class="c-mid"><div class="c-title">${esc(m.chatTitle)}</div><div class="c-sub">${esc(m.text)}</div></div></div>`).join('');
   $('gs-results').innerHTML = h || `<div class="muted" style="text-align:center;padding:30px;">Ничего не найдено</div>`;
@@ -519,9 +549,9 @@ async function joinOrOpen(cid, isM) { if (!isM) await api('POST', `/api/chats/${
 // ==================== НАСТРОЙКИ, СВОЙ ПРОФИЛЬ И ПРИВАТНОСТЬ ====================
 function renderSettings() {
   const u = currentUser, ava = u.avatar ? `<img src="${esc(u.avatar)}">` : esc((u.firstName[0]||'C').toUpperCase());
-  $('set-hero').innerHTML = `<div style="position:relative;margin-bottom:10px;cursor:pointer;" onclick="$('quick-ava-file').click()"><div class="ava lg" style="background:${u.color}">${ava}</div><div class="cam-badge">📷</div></div><div style="font-size:20px;font-weight:700;">${esc(u.firstName)} ${esc(u.lastName)} ${u.verified?'<span class="v-badge">✔</span>':''} ${ratingBadge(u)}</div><div class="muted" style="font-size:13px;margin-top:2px;">${esc(u.phone)}${u.username?' • '+esc(u.username):''}</div>`;
+  $('set-hero').innerHTML = `<div style="position:relative;margin-bottom:10px;cursor:pointer;" onclick="$('quick-ava-file').click()"><div class="ava lg" style="background:${u.color}">${ava}</div><div class="cam-badge">${uiIcon('camera')}</div></div><div style="font-size:20px;font-weight:700;">${esc(u.firstName)} ${esc(u.lastName)} ${verifiedBadge(u)} ${premiumBadge(u)} ${ratingBadge(u)}</div><div class="muted" style="font-size:13px;margin-top:2px;">${esc(u.phone)}${u.username?' • '+esc(u.username):''}</div>`;
   $('set-stars').textContent = (u.stars || 0).toLocaleString('ru-RU'); $('set-ton').textContent = (u.ton || 0) + ' TON';
-  $('prem-sub').textContent = u.premium ? 'Активен ⭐' : 'Эксклюзивные возможности';
+  $('prem-sub').textContent = u.premium ? 'Активен' : 'Особый статус и оформление';
   $('owner-blk').classList.toggle('hidden', !u.isAdmin);
 }
 
@@ -529,11 +559,11 @@ function renderProfile() {
   const u = currentUser, ava = u.avatar ? `<img src="${esc(u.avatar)}">` : esc((u.firstName[0]||'C').toUpperCase());
   const pos = ['top:16px;left:12px;','top:2px;left:48px;','bottom:10px;left:22px;','top:2px;right:48px;','top:16px;right:12px;','bottom:10px;right:22px;'];
   const pinnedOrbit = myGifts.filter(g => g.pinned && g.isNft).slice(0, 6);
-  $('profile-hero').innerHTML = `<div class="orbit-box">${pinnedOrbit.map((g,i)=>`<div class="orb-gift" style="${pos[i]}">${giftImgHtml(g,24)}</div>`).join('')}<div class="orbit-ava" style="background:${u.color}">${ava}</div></div><div class="profile-display-name">${esc(u.firstName)} ${esc(u.lastName)} ${u.verified?'<span class="v-badge">✔</span>':''} ${u.premium?'⭐':''} ${ratingBadge(u)}</div><div class="profile-presence">в сети</div><button class="profile-balance" onclick="openStarsModal()">★ ${(u.stars||0).toLocaleString('ru-RU')} <span>Звёзды</span> ›</button>`;
+  $('profile-hero').innerHTML = `<div class="orbit-box">${pinnedOrbit.map((g,i)=>`<div class="orb-gift" style="${pos[i]}">${giftImgHtml(g,24)}</div>`).join('')}<div class="orbit-ava" style="background:${u.color}">${ava}</div></div><div class="profile-display-name">${esc(u.firstName)} ${esc(u.lastName)} ${verifiedBadge(u)} ${premiumBadge(u)} ${ratingBadge(u)}</div><div class="profile-presence">в сети</div><button class="profile-balance" onclick="openStarsModal()">★ ${(u.stars||0).toLocaleString('ru-RU')} <span>Звёзды</span> ›</button>`;
   $('profile-info-card').innerHTML = `<div class="info-item" onclick="copyTxt('${esc(u.phone)}')"><div class="info-v">${esc(u.phone)}</div><div class="info-l">Телефон</div></div>${u.bio?`<div class="info-item"><div class="info-v">${esc(u.bio)}</div><div class="info-l">О себе</div></div>`:''}${u.username?`<div class="info-item" onclick="copyTxt('${esc(u.username)}')"><div class="info-v">${esc(u.username)}</div><div class="info-l">Имя пользователя</div></div>`:''}${u.birthday?`<div class="info-item"><div class="info-v">${esc(u.birthday)}</div><div class="info-l">День рождения</div></div>`:''}${u.address?`<div class="info-item"><div class="info-v">${esc(u.address)}</div><div class="info-l">Адрес</div></div>`:''}`;
   $('tab-gifts-mini').innerHTML = pinnedOrbit.slice(0, 3).map(g => giftImgHtml(g, 14)).join('');
   const sorted = [...myGifts].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
-  $('profile-gifts-grid').innerHTML = sorted.length ? sorted.map(g => `<div class="g-card" style="background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]});" onclick="viewMyGift('${g.uid}')"><div class="g-card-pat"></div>${g.pinned?'<div class="g-pin">📌</div>':''}${g.forSale?'<div class="g-ribbon sale">продаётся</div>':(g.isNft?`<div class="g-ribbon">#${g.num}</div>`:'')}${giftImgHtml(g,62)}${g.forSale?`<div class="g-price-pill">★ ${g.salePrice}</div>`:''}</div>`).join('') : `<div style="grid-column:span 3;text-align:center;color:var(--muted);padding:26px;">Подарков пока нет</div>`;
+  $('profile-gifts-grid').innerHTML = sorted.length ? sorted.map(g => `<div class="g-card" style="background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]});" onclick="viewMyGift('${g.uid}')"><div class="g-card-pat"></div>${g.pinned?'<div class="g-pin">'+uiIcon('pin')+'</div>':''}${g.forSale?'<div class="g-ribbon sale">продаётся</div>':(g.isNft?`<div class="g-ribbon">#${g.num}</div>`:'')}${giftImgHtml(g,62)}${g.forSale?`<div class="g-price-pill">★ ${g.salePrice}</div>`:''}</div>`).join('') : `<div style="grid-column:span 3;text-align:center;color:var(--muted);padding:26px;">Подарков пока нет</div>`;
   const saved = stories.filter(s => s.userId === u.id && s.savedToProfile);
   $('saved-stories-grid').innerHTML = saved.length ? saved.map(s => `<div class="g-card" style="padding:8px;font-size:12px;">${esc(s.text||'История')}</div>`).join('') : `<div style="grid-column:span 3;text-align:center;color:var(--muted);padding:26px;">Сохранённых историй нет</div>`;
 }
@@ -544,7 +574,7 @@ function quickAvatarChange(inp) { uploadAvatarFile(inp, null, null, async url =>
 
 function openEditProfile() {
   const u = currentUser; editAva = u.avatar;
-  openModal(`<h3 style="margin-bottom:14px;">Изменить профиль</h3><div class="ava-up" onclick="$('ep-f').click()"><img id="ep-p" src="${esc(u.avatar||'')}" class="${u.avatar?'':'hidden'}"/><span id="ep-ph" class="ava-ph ${u.avatar?'hidden':''}">📷<br>Фото</span></div><input id="ep-f" type="file" accept="image/*" class="hidden" onchange="uploadAvatarFile(this,'ep-p','ep-ph',v=>editAva=v)"/><div class="fg"><input id="ep-fn" class="tf" placeholder="Имя" value="${esc(u.firstName)}"/><input id="ep-ln" class="tf" placeholder="Фамилия" value="${esc(u.lastName)}"/><input id="ep-un" class="tf" placeholder="@username" value="${esc(u.username)}"/><input id="ep-bio" class="tf" placeholder="О себе" value="${esc(u.bio)}"/><input id="ep-bd" class="tf" placeholder="День рождения" value="${esc(u.birthday)}"/><input id="ep-ad" class="tf" placeholder="Адрес" value="${esc(u.address)}"/></div><button class="btn1" onclick="saveProfile()">Сохранить</button>`);
+  openModal(`<h3 style="margin-bottom:14px;">Изменить профиль</h3><div class="ava-up" onclick="$('ep-f').click()"><img id="ep-p" src="${esc(u.avatar||'')}" class="${u.avatar?'':'hidden'}"/><span id="ep-ph" class="ava-ph ${u.avatar?'hidden':''}">${uiIcon('camera')}<br>Фото</span></div><input id="ep-f" type="file" accept="image/*" class="hidden" onchange="uploadAvatarFile(this,'ep-p','ep-ph',v=>editAva=v)"/><div class="fg"><input id="ep-fn" class="tf" placeholder="Имя" value="${esc(u.firstName)}"/><input id="ep-ln" class="tf" placeholder="Фамилия" value="${esc(u.lastName)}"/><input id="ep-un" class="tf" placeholder="@username" value="${esc(u.username)}"/><input id="ep-bio" class="tf" placeholder="О себе" value="${esc(u.bio)}"/><input id="ep-bd" class="tf" placeholder="День рождения" value="${esc(u.birthday)}"/><input id="ep-ad" class="tf" placeholder="Адрес" value="${esc(u.address)}"/></div><button class="btn1" onclick="saveProfile()">Сохранить</button>`);
 }
 async function saveProfile() {
   try {
@@ -577,11 +607,11 @@ async function savePrivacy() {
   currentUser.privacy = r.privacy; closeModal(); showToast('Приватность сохранена');
 }
 function openSecurityModal() {
-  openModal(`<h3 style="margin-bottom:12px;">Безопасность</h3><div class="fg"><input id="sec-cur" class="tf" type="password" placeholder="Текущий пароль *"/><input id="sec-ph" class="tf" placeholder="Новый номер (необязательно)"/><input id="sec-np" class="tf" type="password" placeholder="Новый пароль"/><input id="sec-nc" class="tf" type="password" placeholder="Новый облачный пароль"/></div><button class="btn1" onclick="saveSecurity()">Обновить</button>`);
+  openModal(`<h3 style="margin-bottom:12px;">Безопасность</h3><div class="fg"><input id="sec-cur" class="tf" type="password" placeholder="Текущий пароль *"/><label class="number-field"><span>+888</span><input id="sec-ph" class="tf" type="tel" inputmode="numeric" maxlength="6" placeholder="12-345 (необязательно)" oninput="formatNumberSuffix(this)"/></label><input id="sec-np" class="tf" type="password" placeholder="Новый пароль"/><input id="sec-nc" class="tf" type="password" placeholder="Новый облачный пароль"/></div><button class="btn1" onclick="saveSecurity()">Обновить</button>`);
 }
 async function saveSecurity() {
   try {
-    const r = await api('PATCH', '/api/profile/security', { currentPassword: $('sec-cur').value, newPhone: $('sec-ph').value || undefined, newPassword: $('sec-np').value || undefined, newCloudPassword: $('sec-nc').value || undefined });
+    const r = await api('PATCH', '/api/profile/security', { currentPassword: $('sec-cur').value, newPhone: cwNumberValue('sec-ph',true), newPassword: $('sec-np').value || undefined, newCloudPassword: $('sec-nc').value || undefined });
     currentUser = r.user; closeModal(); renderAll(); showToast('Данные обновлены');
   } catch (e) { showToast(e.message); }
 }
@@ -601,15 +631,24 @@ function openQrModal() { openModal(`<div style="text-align:center;padding:16px 0
 function openAboutModal() { openModal(`<div style="text-align:center;padding:14px 0;"><div class="cw-logo">C</div><h3>CW-Gram v1.0</h3><p class="muted" style="margin-top:8px;font-size:13.5px;">Мессенджер в реальном времени с поддержкой чатов, каналов, историй, подарков и серверной авторизацией.</p></div>`); }
 
 // ==================== ЗВЁЗДЫ, TON, PREMIUM, МАГАЗИН, МАРКЕТ ====================
-function openStarsModal() {
-  const hist = (currentUser.starHistory || []).slice(0, 8).map(h => `<div class="set-row"><div class="set-txt"><div class="set-t">${esc(h.title)}</div></div><span class="cyan-val">${esc(h.amount)}</span></div>`).join('');
-  openModal(`<div style="text-align:center;padding:10px 0 14px;"><div style="font-size:46px;">⭐</div><div style="font-size:28px;font-weight:800;">${(currentUser.stars||0).toLocaleString('ru-RU')} ★</div><div class="muted" style="font-size:13px;">Баланс Звёзд CW-Gram</div></div>${hist?`<div class="card-blk" style="margin:0;">${hist}</div>`:''}`);
+const formatBalance = n => Number(n||0).toLocaleString('ru-RU');
+const purchaseLink = (label) => `<a class="btn1 purchase-link" href="${SUPPORT_URL}" target="_blank" rel="noopener noreferrer">${uiIcon('chat')} ${label}</a>`;
+function openStarsModal(filter = 'all') {
+  const history = (currentUser.starHistory || []).filter(h => filter==='all' || (filter==='in' ? (h.delta ?? (String(h.amount).startsWith('+')?1:-1))>0 : (h.delta ?? (String(h.amount).startsWith('+')?1:-1))<0));
+  const hist = history.map(h => {
+    const incoming = h.delta>0 || String(h.amount).startsWith('+');
+    return `<div class="history-row"><div class="history-icon ${incoming?'incoming':''}">${uiIcon(incoming?'wallet':'gift')}</div><div class="history-copy"><b>${esc(h.title)}</b><small>${h.at?esc(fmtDay(h.at))+' · '+fmtTime(h.at):''}</small></div><strong class="${incoming?'positive':''}">${esc(h.amount)}</strong></div>`;
+  }).join('');
+  openModal(`${modalHead('Мои звёзды')}<div class="wallet-hero"><div class="wallet-art">${uiIcon('star')}</div><p>Доступный баланс</p><div class="wallet-value">${formatBalance(currentUser.stars)} ${uiIcon('star')}</div><button class="btn1" onclick="openStarsBuy()">${uiIcon('plus')} Купить звёзды</button></div><div class="wallet-actions"><button class="btn2" onclick="openGiftShop()">${uiIcon('gift')} Подарки</button><button class="btn2" onclick="showRating(document.querySelector('#brand-rating .rating-badge'))">${uiIcon('chart')} Рейтинг</button></div><h4 class="sheet-section-title">История операций</h4><div class="seg">${[['all','Все'],['in','Пополнения'],['out','Расходы']].map(([key,title])=>`<button class="seg-b ${filter===key?'active':''}" onclick="openStarsModal('${key}')">${title}</button>`).join('')}</div><div class="history-list">${hist||'<p class="history-empty muted">Операций пока нет</p>'}</div>`,'screen');
+}
+function openStarsBuy(amount = 500) {
+  openModal(`${modalHead('Купить звёзды','openStarsModal()')}<div class="purchase-intro"><div class="wallet-art">${uiIcon('star')}</div><h3>Пополнить баланс CW-Gram</h3><p class="muted">Выберите количество звёзд.</p></div><div class="purchase-options">${[50,100,250,500,1000,2500,5000].map(n=>`<button class="purchase-option ${n===amount?'chosen':''}" onclick="openStarsBuy(${n})">${uiIcon('star')} <b>${formatBalance(n)}</b><span>${n===amount?uiIcon('check'):''}</span></button>`).join('')}</div><div class="support-note"><b>Заказ: ${formatBalance(amount)} звёзд</b><p>Для покупки напишите в оригинальном Telegram: @cowinbog. Пополнение производится вручную.</p></div>${purchaseLink('Написать @cowinbog')}`,'screen');
 }
 function openTonModal() {
-  openModal(`<div style="text-align:center;padding:14px 0;"><div style="font-size:46px;">💎</div><div style="font-size:26px;font-weight:800;margin:6px 0;">${currentUser.ton || 0} TON</div><p class="muted" style="font-size:13px;line-height:1.4;">Внутренний баланс TON CW-Gram. Настоящие блокчейн-транзакции требуют подключения TON Connect.</p></div>`);
+  openModal(`${modalHead('Баланс TON')}<div class="wallet-hero"><div class="wallet-art ton-art">${uiIcon('gem')}</div><div class="wallet-value">${formatBalance(currentUser.ton)} TON</div><p>Внутренний баланс CW-Gram, не блокчейн-кошелёк.</p></div>`,'screen');
 }
 function openPremiumModal() {
-  openModal(`<div style="text-align:center;padding:12px 0;"><div style="font-size:48px;">⭐</div><h3>CW-Gram Premium</h3><p class="muted" style="margin:8px 0 14px;font-size:13.5px;">Статус: <b>${currentUser.premium?'Активен ✔':'Не активен'}</b></p><div class="card-blk" style="margin:0;text-align:left;font-size:13.5px;line-height:1.7;">• Значок ⭐ рядом с именем<br>• Ускоренная загрузка медиа<br>• Расширенные лимиты профиля и реакций</div></div>`);
+  openModal(`${modalHead('COWIN Aura')}<div class="aura-hero"><div class="aura-art">${uiIcon('aura')}</div><h2>COWIN Aura</h2><p>Особенный стиль вашего профиля</p><span class="aura-status">${currentUser.premium?uiIcon('check')+' Активен':'Не активен'}</span></div><div class="premium-feature"><span>${uiIcon('aura')}</span><div><b>Значок Aura</b><p>Выделяется рядом с именем в профилях, контактах и чатах.</p></div></div><div class="premium-feature"><span>${uiIcon('camera')}</span><div><b>Оформление Aura</b><p>Особая цветовая подсветка профиля.</p></div></div><div class="support-note"><b>${currentUser.premium?'Управление подпиской':'Подключить COWIN Aura'}</b><p>Для покупки или продления напишите в оригинальном Telegram: @cowinbog.</p></div>${purchaseLink('Написать @cowinbog')}`,'screen');
 }
 
 function openGiftShop(tab = 'regular', chatId = null) {
@@ -642,16 +681,19 @@ async function buyMarketLot(uid, expectedPrice) {
 
 function viewMyGift(uid) {
   const g = myGifts.find(x => x.uid === uid); if (!g) return;
+  const tpl = !g.isNft && !g.forSale && catalog.regular.find(x=>x.id===g.regularId);
   openModal(`
     <div style="border-radius:16px;padding:18px;background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]});text-align:center;margin-bottom:14px;">
       <div style="display:flex;justify-content:center;margin-bottom:8px;">${giftImgHtml(g,86)}</div>
       <div style="font-size:19px;font-weight:700;color:#fff;">${esc(g.name)} ${g.isNft?'#'+g.num:''}</div>
       ${g.isNft?`<div style="font-size:12px;color:rgba(255,255,255,0.8);margin-top:4px;">Модель: ${esc(g.model)} • Узор: ${esc(g.pattern)} • ${esc(g.rarity)}</div>`:''}
     </div>
-    ${g.isNft?`<button class="btn1" style="margin-bottom:8px;" onclick="pinMyGift('${uid}')">${g.pinned?'Открепить от профиля':'📌 Закрепить вокруг аватарки'}</button>`:''}
+    ${g.isNft?`<button class="btn1" style="margin-bottom:8px;" onclick="pinMyGift('${uid}')">${g.pinned?'Открепить от профиля':'Закрепить вокруг аватарки'}</button>`:''}
     <button class="btn2" style="margin-bottom:8px;" onclick="saleMyGiftPrompt('${uid}',${g.forSale})">${g.forSale?'Снять с продажи':'Выставить на маркет'}</button>
-    <button class="btn2" onclick="sendMyGiftPrompt('${uid}')">🎁 Подарить в чат</button>`);
+    <button class="btn2" onclick="sendMyGiftPrompt('${uid}')">${uiIcon('gift')} Подарить в чат</button>${tpl?`<button class="btn2 shop-back" onclick="confirmGiftConvert('${uid}',${Math.floor(tpl.stars*.8)})">${uiIcon('star')} Обменять на ${Math.floor(tpl.stars*.8)} звёзд</button>`: ''}`);
 }
+function confirmGiftConvert(uid,amount) { openModal(`<h3>Обменять подарок?</h3><p class="muted shop-confirm">Вы получите ${amount} звёзд, рейтинг уменьшится на ${amount} баллов. Подарок исчезнет из коллекции.</p><button class="btn1" onclick="this.disabled=true;convertGift('${uid}')">Обменять</button><button class="btn2 shop-back" onclick="viewMyGift('${uid}')">Отмена</button>`); }
+async function convertGift(uid) { try { const r=await api('POST','/api/gifts/'+uid+'/convert'); closeModal(); await refreshAllData(); showToast('Получено '+r.amount+' звёзд'); } catch(e) { showToast(e.message); viewMyGift(uid); } }
 async function pinMyGift(uid) { await api('POST', `/api/gifts/${uid}/pin`); closeModal(); await refreshAllData(); showToast('Обновлено'); }
 function saleMyGiftPrompt(uid, onSale) {
   if (onSale) return api('POST', `/api/gifts/${uid}/sale`, {}).then(() => { closeModal(); refreshAllData(); showToast('Снято с продажи'); });
@@ -690,53 +732,51 @@ async function openCallsHistoryModal() {
 }
 
 // ==================== АДМИН-ПАНЕЛЬ (СЕРВЕРНАЯ ПРОВЕРКА) ====================
-async function openAdminPanel() {
+let adminUsers = [];
+async function openAdminPanel(selectedId) {
   try {
     const data = await api('GET', '/api/admin/overview');
-    const uO = data.users.map(u => `<option data-points="${u.rating?.points || 0}" data-level="${u.rating?.level || 0}" value="${u.id}">${esc(u.firstName)} ${esc(u.lastName)} (${esc(u.phone)})</option>`).join('');
+    adminUsers=data.users;
     const nO = catalog.nft.map(g => `<option value="${g.slug}">${esc(g.name)}</option>`).join('');
     const rO = catalog.regular.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
-    openModal(`
-      <h3 style="margin-bottom:8px;">Управление CW-Gram</h3>
-      <div class="muted" style="font-size:12px;margin-bottom:12px;">Пользователей: ${data.users.length} • Чатов: ${data.totalChats} • Подарков: ${data.totalGifts}</div>
-      <div class="fg"><select id="au" class="tf" onchange="syncAdminRating()">${uO}</select><input id="as" class="tf" type="number" value="5000" placeholder="Количество ★ / TON"/></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
-        <button class="btn1" onclick="admGrant('stars')">Выдать ★</button>
-        <button class="btn2" onclick="admGrant('ton')">Выдать TON</button>
-        <button class="btn2" onclick="admGrant('verified')">Галочка ✔</button>
-        <button class="btn2" onclick="admGrant('premium')">Премиум ⭐</button>
-        <button class="btn2" style="grid-column:span 2;color:var(--red);" onclick="admGrant('ban')">Бан / Разбан</button>
-      </div>
-      <section class="admin-rating"><h4>Рейтинг профиля</h4><p id="adm-rating-current" class="muted"></p><label for="adm-rating-level">Уровень</label><select id="adm-rating-level" class="tf">${Array.from({length:19},(_,i)=>i-9).map(n=>`<option value="${n}">${n===0?'0 — сброс':'Уровень '+n}</option>`).join('')}</select><button class="btn1" onclick="admSetRating('ratingLevel')">Выдать уровень</button><label for="adm-rating-points">Или указать точные баллы</label><input id="adm-rating-points" class="tf" type="number" min="-1000000000" max="1000000000" step="1" inputmode="numeric"><button class="btn2" onclick="admSetRating('rating')">Установить баллы</button><details><summary>Пороги уровней CW-Gram</summary><p class="muted">1 — 100 · 2 — 500 · 3 — 1 500 · 4 — 3 500 · 5 — 7 500 · 6 — 15 000 · 7 — 30 000 · 8 — 60 000 · 9 — 100 000</p></details></section>
-      <div class="fg"><select id="an" class="tf">${nO}</select><input id="anum" class="tf" type="number" value="1" placeholder="Номер #"/></div>
-      <button class="btn1" style="margin-bottom:8px;" onclick="admGift('nft')">Выдать NFT</button>
-      <div class="fg"><select id="ar" class="tf">${rO}</select></div>
-      <button class="btn2" style="margin-bottom:12px;" onclick="admGift('regular')">Выдать обычный подарок</button>
-      <div class="fg"><input id="acast" class="tf" placeholder="Рассылка во все чаты..."/></div>
-      <button class="btn2" style="margin-bottom:12px;" onclick="admBroadcast()">Отправить рассылку</button>
-      <div class="muted" style="font-size:12px;">Последние действия: ${data.audit.slice(0,4).map(a=>esc(a.details)).join(' | ')}</div>`);
-    syncAdminRating();
+    openModal(`${modalHead('Управление CW-Gram')}
+      <div class="admin-stats">${[['people','Пользователи',data.users.length],['chat','Чаты',data.totalChats],['gift','Подарки',data.totalGifts]].map(([icon,label,n])=>`<div>${uiIcon(icon)}<b>${formatBalance(n)}</b><small>${label}</small></div>`).join('')}</div>
+      <section class="admin-card"><h4>Пользователь</h4><input class="tf" id="admin-search" placeholder="Поиск по имени, номеру или @username" oninput="filterAdminUsers(this.value)"><select id="au" class="tf" onchange="syncAdminRating()"></select><div id="adm-user-info"></div></section>
+      <section class="admin-card"><h4>${uiIcon('wallet')} Балансы</h4><label for="as">Количество</label><input id="as" class="tf" type="number" value="500" min="1" placeholder="Количество звёзд / TON"><div class="admin-buttons"><button class="btn1" onclick="admGrant('stars')">Выдать звёзды</button><button class="btn2" onclick="admGrant('starsRefund')">Вернуть звёзды</button><button class="btn2" onclick="admGrant('ton')">Выдать TON</button></div></section>
+      <section class="admin-card"><h4>${uiIcon('shield')} Статус аккаунта</h4><div class="admin-buttons"><button id="adm-verified" class="btn2" onclick="admGrant('verified')"></button><button id="adm-premium" class="btn2" onclick="admGrant('premium')"></button><button id="adm-ban" class="btn2 danger" onclick="admGrant('ban')">Блокировка</button></div></section>
+      <section class="admin-card admin-rating"><h4>${uiIcon('chart')} Рейтинг профиля</h4><p id="adm-rating-current" class="muted"></p><label for="adm-rating-level">Уровень (от −${data.maxLevel} до ${data.maxLevel})</label><input id="adm-rating-level" class="tf" type="number" min="-${data.maxLevel}" max="${data.maxLevel}" step="1" inputmode="numeric"><button class="btn1" onclick="admSetRating('ratingLevel')">Выдать уровень</button><label for="adm-rating-points">Точные баллы</label><input id="adm-rating-points" class="tf" type="number" min="-${data.maxPoints}" max="${data.maxPoints}" step="1" inputmode="numeric"><button class="btn2" onclick="admSetRating('rating')">Установить баллы</button></section>
+      <section class="admin-card"><h4>${uiIcon('gift')} Выдача подарков</h4><label for="an">Коллекционный</label><select id="an" class="tf">${nO}</select><input id="anum" class="tf" type="number" min="1" value="1" placeholder="Номер #"><button class="btn1" onclick="admGift('nft')">Выдать коллекционный</button><label for="ar">Обычный</label><select id="ar" class="tf">${rO}</select><button class="btn2" onclick="admGift('regular')">Выдать подарок</button></section>
+      <section class="admin-card"><h4>${uiIcon('send')} Рассылка</h4><textarea id="acast" class="tf" placeholder="Сообщение во все чаты"></textarea><button class="btn2" onclick="admBroadcast()">Отправить рассылку</button></section>
+      <section class="admin-card"><h4>Последние действия</h4>${data.audit.slice(0,12).map(a=>`<div class="audit-row"><span>${esc(a.details)}</span><small>${esc(fmtDay(a.createdAt))} · ${fmtTime(a.createdAt)}</small></div>`).join('')||'<p class="muted">Нет действий</p>'}</section>`,'admin');
+    filterAdminUsers('', selectedId);
   } catch (e) { showToast(e.message); }
 }
+function filterAdminUsers(q,selectedId) {
+  const select=$('au'), previous=selectedId||select.value;
+  select.innerHTML=adminUsers.filter(u=>[u.firstName,u.lastName,u.phone,u.username].join(' ').toLowerCase().includes(q.trim().toLowerCase())).map(u=>`<option value="${esc(u.id)}">${esc(u.firstName)} ${esc(u.lastName)} · ${esc(u.phone)}</option>`).join('');
+  if(Array.from(select.options).some(o=>o.value===previous)) select.value=previous;
+  syncAdminRating();
+}
 function syncAdminRating() {
-  const option = $('au').selectedOptions[0];
-  $('adm-rating-points').value = option?.dataset.points || 0;
-  $('adm-rating-level').value = option?.dataset.level || 0;
-  $('adm-rating-current').textContent = 'Текущий уровень: ' + (option?.dataset.level || 0);
+  const u=adminUsers.find(x=>x.id===$('au').value);
+  $('adm-rating-points').value = u?.rating?.points ?? 0;
+  $('adm-rating-level').value = u?.rating?.level ?? 0;
+  $('adm-rating-current').textContent = 'Текущий уровень: ' + (u?.rating?.level ?? 0);
+  $('adm-user-info').innerHTML=u?`<div class="admin-user-summary">${verifiedBadge(u,false)} ${premiumBadge(u)} ${ratingBadge(u,false)} <strong>${formatBalance(u.stars)} звёзд · ${formatBalance(u.ton)} TON</strong></div>`:'<p class="muted">Пользователь не найден</p>';
+  $('adm-verified').innerHTML=uiIcon('verified')+' '+(u?.verified?'Снять галочку':'Подтвердить');
+  $('adm-premium').innerHTML=uiIcon('aura')+' '+(u?.premium?'Снять Aura':'Выдать Aura');
+  $('adm-ban').textContent=u?.banned?'Разблокировать':'Заблокировать';
 }
 async function admSetRating(action = 'rating') {
-  const select = $('au'), input = $(action==='ratingLevel'?'adm-rating-level':'adm-rating-points'), target = select.value;
-  if (!input.value.trim() || !input.checkValidity()) return showToast('Введите корректное целое число');
+  const input = $(action==='ratingLevel'?'adm-rating-level':'adm-rating-points'), target = $('au').value;
+  if (!target || !input.value.trim() || !input.checkValidity()) return showToast('Выберите пользователя и введите корректное целое число');
   try {
-    const result = await api('POST','/api/admin/grant',{targetUserId:target,action,amount:input.value});
-    const option = Array.from(select.options).find(o => o.value === target);
-    if (option) { option.dataset.points = result.target.rating.points; option.dataset.level = result.target.rating.level; }
-    if (select.value === target) syncAdminRating();
-    await refreshAllData(); showToast('Рейтинг обновлён');
+    await api('POST','/api/admin/grant',{targetUserId:target,action,amount:input.value});
+    await refreshAllData(); await openAdminPanel(target); showToast('Рейтинг обновлён');
   } catch(e) { showToast(e.message); }
 }
-async function admGrant(action) { try { await api('POST', '/api/admin/grant', { targetUserId: $('au').value, action, amount: $('as').value }); await refreshAllData(); showToast('Выполнено'); } catch (e) { showToast(e.message); } }
-async function admGift(kind) { try { await api('POST', '/api/admin/grant', { targetUserId: $('au').value, action: 'gift', giftKind: kind, giftKey: kind === 'nft' ? $('an').value : $('ar').value, giftNum: $('anum').value }); await refreshAllData(); showToast('Подарок выдан'); } catch (e) { showToast(e.message); } }
+async function admGrant(action) { const target=$('au').value; if(!target)return showToast('Выберите пользователя'); try { await api('POST','/api/admin/grant',{targetUserId:target,action,amount:$('as').value}); await refreshAllData(); await openAdminPanel(target); showToast('Выполнено'); } catch(e){showToast(e.message);} }
+async function admGift(kind) { const target=$('au').value; if(!target)return showToast('Выберите пользователя'); try { await api('POST','/api/admin/grant',{targetUserId:target,action:'gift',giftKind:kind,giftKey:kind==='nft'?$('an').value:$('ar').value,giftNum:$('anum').value}); await refreshAllData(); await openAdminPanel(target); showToast('Подарок выдан'); } catch(e){showToast(e.message);} }
 async function admBroadcast() { try { await api('POST', '/api/admin/broadcast', { text: $('acast').value }); closeModal(); await refreshAllData(); showToast('Рассылка отправлена'); } catch (e) { showToast(e.message); } }
 
 document.addEventListener('keydown', e => { if (e.key === '/' && currentUser && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName) && $('m-bg').classList.contains('hidden')) { e.preventDefault(); openGlobalSearch(); } if (e.key==='Escape') { if(!$('m-bg').classList.contains('hidden')) closeModal(); else if(!$('global-search-screen').classList.contains('hidden')) closeGlobalSearch(); } });

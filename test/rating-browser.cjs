@@ -59,6 +59,14 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
     assert.equal(await until("document.querySelector('#peer-profile-body .profile-display-name .rating-badge')?.textContent"),'3');
     await evaluate("document.querySelector('#peer-profile-body .rating-badge').click()");
     assert.equal(await evaluate("document.querySelector('.rating-detail h3').textContent"),'Уровень 3');
+    await evaluate("closeModal();document.querySelector('#peer-profile-body .verified-badge').click()");
+    assert.equal(await evaluate("document.querySelector('.verification-dialog h3').textContent"),'Аккаунт подтверждён');
+    await evaluate("closeModal();openStarsModal()");
+    assert.equal(await evaluate("document.querySelector('.sheet-heading h3').textContent"),'Мои звёзды');
+    await evaluate("openStarsBuy(500)");
+    assert.equal(await evaluate("document.querySelector('.purchase-link').href"),'https://t.me/cowinbog');
+    await evaluate("openPremiumModal()");
+    assert.equal(await evaluate("document.querySelector('.purchase-link').href"),'https://t.me/cowinbog');
     await evaluate("localStorage.setItem('cw_token',"+JSON.stringify(ownerToken)+")");
     await send('Page.reload');
     await until("typeof currentUser !== 'undefined' && currentUser?.isAdmin && document.querySelector('#brand-rating .rating-badge')");

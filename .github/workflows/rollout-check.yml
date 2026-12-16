@@ -21,7 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check server.js && node --check public/app.js
-      - run: node --test test/rating.test.cjs
+      - run: node --test test/rating.test.cjs test/phone.test.cjs
       - name: Start isolated PostgreSQL
         run: |
           sudo systemctl start postgresql.service

@@ -33,20 +33,26 @@ async function api(method, path, body, token, status=200) {
 (async()=>{
   try {
     await start();
-    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.9');
-    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.9/);
+    assert.equal((await api('GET','/healthz')).version,'1.0.0-debug.10');
+    assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-debug\.10/);
     for(const file of ['/styles.css','/app.js']) assert.equal((await fetch(base+file)).status,200);
     await api('GET','/api/chats',null,null,401);
-    const creds = n => ({phone:'+1555000000'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
+    const creds = n => ({phone:'+888 12-34'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
     const a=creds(1), b=creds(2);
     const alice=await api('POST','/api/auth/register',a);
     const bob=await api('POST','/api/auth/register',b);
+    await api('POST','/api/auth/register',{...a,username:'different',phone:'+88812341'},null,409);
+    await api('POST','/api/auth/register',{...a,phone:'+15551234567'},null,400);
     const login=await api('POST','/api/auth/login',a);
     assert.equal((await api('GET','/api/auth/me',null,login.token)).user.id,alice.user.id);
     assert.equal((await api('GET','/api/auth/sessions',null,login.token)).sessions.length,2);
     await api('GET','/api/admin/overview',null,login.token,403);
     const owner=await api('POST','/api/auth/login',{phone:'+8888888888888',password:env.OWNER_PASS,cloudPassword:env.OWNER_CLOUD_PASS});
     assert.equal(alice.user.rating.level,0);
+    const high=await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'ratingLevel',amount:42},owner.token);
+    assert.equal(high.target.rating.level,42);
+    await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'verified'},owner.token);
+    assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.verified,true);
     const ratingGrant={targetUserId:alice.user.id,action:'rating',amount:1500};
     await api('POST','/api/admin/grant',ratingGrant,alice.token,403);
     await api('POST','/api/admin/grant',{...ratingGrant,amount:'1.5'},owner.token,400);
