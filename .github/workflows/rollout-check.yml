@@ -2,6 +2,8 @@ name: COWIN rollout verification
 on:
   push:
     branches: [cowin/deploy-ui-preview]
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -32,4 +34,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check server.js && node --check public/app.js
+      - run: node --test test/rating.test.cjs
       - run: node test/production-ui-smoke.cjs
