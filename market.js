@@ -30,12 +30,16 @@ function usernameError(users,value,current){
 }
 function phoneError(users,cw,current){
   if(current?.normPhone===cw.norm)return null;
-  if(byId.has('number:'+cw.norm.slice(4)))return 'Этот номер зарезервирован в CW Market';
+  if(byId.has('number:'+cw.norm.slice(4))||Object.values(users).some(u=>ownedIds(u).some(p=>p.id==='number:'+cw.norm.slice(4))))return 'Этот номер зарезервирован в CW Market';
   if(Object.values(users).some(u=>u.id!==current?.id && u.normPhone===cw.norm))return 'Этот номер уже занят';
   return null;
 }
-function grant(users,target,id){
-  const p=byId.get(id);
+function grant(users,target,id,customPrice){
+  let p=byId.get(id);
+  if(!p && typeof id==='string' && Number.isInteger(customPrice) && customPrice>=1 && customPrice<=20){
+    const match=/^(username):([a-z0-9_]{3,32})$|^(number):(\d{5})$/.exec(id);
+    if(match){const type=match[1]||match[3],value=match[2]||match[4];p={id,type,value,price:customPrice};}
+  }
   if(!p)return {error:'Товар не найден'};
   if(ownedIds(target).some(x=>x.id===p.id))return {error:'Этот ID уже выдан этому пользователю'};
   if(state(users,p)!=='available')return {error:'Этот ID уже занят или продан'};
