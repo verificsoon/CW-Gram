@@ -214,7 +214,7 @@ function switchTab(t) {
 function ratingBadge(u, interactive = true) {
   const r = u?.rating || {level:0,points:0,floor:0,next:100};
   const label = 'Рейтинг CW-Gram: уровень ' + r.level;
-  return interactive ? `<button class="rating-badge" title="${label}" aria-label="${label}" data-rating="${r.points},${r.level},${r.floor},${r.next ?? ''}" onclick="showRating(this)">${r.level}</button>` : `<span class="rating-badge small-rating" title="${label}">${r.level}</span>`;
+  return interactive ? `<button class="rating-badge" title="${label}" aria-label="${label}" data-rating="${r.points},${r.level},${r.floor},${r.next ?? ''}" onclick="event.stopPropagation();showRating(this)">${r.level}</button>` : `<span class="rating-badge small-rating" title="${label}">${r.level}</span>`;
 }
 function showRating(el) {
   const [points,level,floor,nextRaw] = el.dataset.rating.split(',');
@@ -602,24 +602,25 @@ function openGiftShop(tab = 'regular', chatId = null) {
     <div class="shop-head"><div><h3>${chatId?'Отправить подарок':'Коллекция подарков'}</h3><p class="muted">Выберите подарок CW-Gram</p></div><span class="shop-balance">★ ${(currentUser.stars||0).toLocaleString('ru-RU')}</span></div>
     <div class="seg"><button class="seg-b ${tab==='regular'?'active':''}" onclick='openGiftShop("regular",${cp})'>Обычные</button><button class="seg-b ${tab==='nft'?'active':''}" onclick='openGiftShop("nft",${cp})'>Коллекция</button><button class="seg-b ${tab==='market'?'active':''}" onclick='openGiftShop("market",${cp})'>Маркет</button></div>
     <input class="tf shop-search" placeholder="Поиск подарков" aria-label="Поиск подарков" oninput="filterGiftShop(this.value)">
-    <div class="g-grid shop-grid">${items.map((g,i)=>`<button class="g-card shop-card" data-gift-name="${esc(g.name)}" onclick='confirmShopGift("${tab}",${i},${cp})' style="background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]});">${tab==='market'?'<span class="g-ribbon sale">Маркет</span>':''}${giftImgHtml({...g,isNft:tab==='nft'||g.isNft},68)}<span class="shop-name">${esc(g.name)} ${g.num?'#'+g.num:''}</span><span class="g-price-pill">★ ${tab==='market'?g.salePrice:g.stars}</span></button>`).join('') || '<p class="shop-empty muted">Подарков пока нет</p>'}</div><p id="shop-no-match" class="shop-empty muted hidden">Ничего не найдено</p>`);
+    <div class="g-grid shop-grid">${items.map(g=>`<button class="g-card shop-card" data-gift-name="${esc(g.name)}" data-gift-id="${esc(tab==='market'?g.uid:tab==='nft'?g.slug:g.id)}" onclick='confirmShopGift("${tab}",this.dataset.giftId,${cp})' style="background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]});">${tab==='market'?'<span class="g-ribbon sale">Маркет</span>':''}${giftImgHtml({...g,isNft:tab==='nft'||g.isNft},68)}<span class="shop-name">${esc(g.name)} ${g.num?'#'+g.num:''}</span><span class="g-price-pill">★ ${tab==='market'?g.salePrice:g.stars}</span></button>`).join('') || '<p class="shop-empty muted">Подарков пока нет</p>'}</div><p id="shop-no-match" class="shop-empty muted hidden">Ничего не найдено</p>`);
 }
 function filterGiftShop(query) {
   let matches = 0;
   document.querySelectorAll('.shop-card').forEach(el => { const match=el.dataset.giftName.toLowerCase().includes(query.trim().toLowerCase()); el.classList.toggle('hidden',!match); if(match) matches++; });
   $('shop-no-match').classList.toggle('hidden', matches > 0 || !query.trim());
 }
-function confirmShopGift(tab,index,chatId) {
-  const g = (tab==='regular'?catalog.regular:tab==='nft'?catalog.nft:catalog.market)[index]; if (!g) return;
+function confirmShopGift(tab,id,chatId) {
+  const g = (tab==='regular'?catalog.regular:tab==='nft'?catalog.nft:catalog.market).find(g => (tab==='market'?g.uid:tab==='nft'?g.slug:g.id)===id);
+  if (!g) { showToast('Подарок больше недоступен'); return openGiftShop(tab,chatId); }
   const price = tab==='market'?g.salePrice:g.stars, cp = chatId ? JSON.stringify(chatId) : 'null';
-  const command = tab==='market' ? `buyMarketLot("${g.uid}")` : `buyShopGift("${tab}","${g.slug||g.id}",${cp})`;
+  const command = tab==='market' ? `buyMarketLot("${g.uid}",${price})` : `buyShopGift("${tab}","${g.slug||g.id}",${cp})`;
   openModal(`<div class="gift-preview" style="background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]})">${giftImgHtml({...g,isNft:tab==='nft'||g.isNft},130)}<h3>${esc(g.name)}</h3></div><p class="muted shop-confirm">Цена: ★ ${price.toLocaleString('ru-RU')} · Баланс: ★ ${(currentUser.stars||0).toLocaleString('ru-RU')}</p><button class="btn1" ${currentUser.stars<price?'disabled':''} onclick='${command};this.disabled=true'>${currentUser.stars<price?'Недостаточно звёзд':(chatId&&tab!=='market'?'Отправить':'Купить')} · ★ ${price}</button><button class="btn2 shop-back" onclick='openGiftShop("${tab}",${cp})'>Назад к подаркам</button>`);
 }
 async function buyShopGift(kind, idOrSlug, targetChatId) {
   try { await api('POST', '/api/gifts/buy', { kind, idOrSlug, targetChatId }); closeModal(); await refreshAllData(); showToast(targetChatId ? 'Подарок отправлен' : 'Подарок куплен'); } catch (e) { showToast(e.message); openGiftShop(kind,targetChatId); }
 }
-async function buyMarketLot(uid) {
-  try { await api('POST', `/api/gifts/${uid}/buy-market`); closeModal(); await refreshAllData(); showToast('Лот куплен!'); } catch (e) { showToast(e.message); openGiftShop('market'); }
+async function buyMarketLot(uid, expectedPrice) {
+  try { await api('POST', `/api/gifts/${uid}/buy-market`, {expectedPrice}); closeModal(); await refreshAllData(); showToast('Лот куплен!'); } catch (e) { showToast(e.message); await refreshAllData().catch(()=>{}); openGiftShop('market'); }
 }
 
 function viewMyGift(uid) {
