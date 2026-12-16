@@ -495,3 +495,45 @@ button.c-row { width:calc(100% - 8px); background:none; text-align:left; color:v
 .st-txt { max-width:76px; }
 .folder { font-size:11.5px; padding-inline:8px; }
 .folders { gap:4px; }
+
+/* CW-Gram / Deep teal: distinct surfaces, readable mobile chat and collectible cards. */
+:root {
+  --bg:#111d24; --card:#192a33; --card2:#223741; --pill:rgba(22,39,48,.96);
+  --cyan:#66d8d0; --cyan-bg:#234b4e; --muted:#a1b4be; --line:#2b414c;
+  --out:#214b50; --in:#1e303b; --canvas:#0b141a; --rail:#14232c;
+}
+body.light { --bg:#edf5f5; --card:#fff; --card2:#e1eeee; --cyan:#176b69; --cyan-bg:#d3edeb; --line:#d0e0e0; --out:#d3eeea; --in:#fff; }
+.rating-badge { display:inline-grid; place-items:center; vertical-align:middle; min-width:27px; height:27px; border:1px solid #65d8d080; border-radius:9px 9px 12px 12px; background:var(--cyan-bg); color:var(--cyan); font-size:14px; font-weight:800; font-variant-numeric:tabular-nums; padding:0 6px; cursor:pointer; }
+.small-rating { height:20px; min-width:20px; font-size:11px; border-radius:6px; padding:0 3px; cursor:inherit; }
+.rating-detail { text-align:center; display:grid; gap:12px; padding:12px 4px; }
+.rating-medal { display:grid; place-items:center; margin:0 auto; width:86px; height:86px; border-radius:25px 25px 38px 38px; background:linear-gradient(145deg,#2c9491,#184c56); color:white; box-shadow:0 10px 24px #0003,inset 0 0 0 2px #ffffff38; font-size:42px; font-weight:800; }
+.rating-points { font-size:25px; font-weight:750; }
+.rating-progress { height:9px; border-radius:99px; background:var(--card2); overflow:hidden; }
+.rating-progress span { height:100%; display:block; background:var(--cyan); border-radius:99px; }
+.rating-detail p { font-size:13px; line-height:1.55; }
+.admin-rating { display:grid; gap:10px; padding:15px; border:1px solid var(--line); background:var(--bg); border-radius:15px; margin-bottom:16px; }
+.admin-rating label,.admin-rating details { font-size:13px; }
+.admin-rating .tf { border:1px solid var(--line); border-radius:10px; padding:10px; }
+.admin-rating p { font-size:12px; line-height:1.5; }
+.p-hero,.set-hero { background:radial-gradient(ellipse at 50% 0%,#297d7b35,transparent 70%),var(--card); padding-block:28px; }
+.nav-i.active { color:var(--cyan); background:var(--cyan-bg); }
+.msgs { background-image:radial-gradient(ellipse at 12% 100%,#349b9d14,transparent 60%),radial-gradient(circle at 1px 1px,#93baba13 1px, transparent 0); background-size:100% 100%,24px 24px; }
+.msg.out { border-color:#64cfc52b; }
+.shop-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.shop-head p { font-size:12px; margin-top:5px; }
+.shop-balance { flex-shrink:0; color:#f8cc76; background:#9b6c2929; border:1px solid #b68b493b; border-radius:12px; padding:8px 11px; font-weight:700; font-size:13px; }
+.shop-search { width:100%; border:1px solid var(--line); border-radius:12px; background:var(--bg); padding:10px 12px; margin:10px 0 14px; }
+.shop-grid { padding:0; gap:10px; }
+.shop-card { color:#fff; border:1px solid #ffffff25; padding:10px 4px; aspect-ratio:auto; min-height:146px; gap:7px; }
+.shop-card:hover { box-shadow:inset 0 0 0 2px #ffffff45; }
+.shop-card:active { transform:scale(.97); }
+.shop-card.hidden { display:none!important; }
+.shop-name { font-size:12px; font-weight:700; text-align:center; overflow-wrap:anywhere; z-index:2; }
+.shop-card .g-price-pill { position:static; transform:none; color:#ffe0a2; background:#0005; margin:0; }
+.shop-empty { grid-column:1/-1; text-align:center; padding:20px 4px; }
+.gift-preview { padding:24px; border-radius:20px; display:grid; justify-items:center; gap:10px; color:white; }
+.shop-confirm { text-align:center; padding:14px 0; font-size:13px; }
+.shop-back { margin-top:10px; }
+.g-card { border:1px solid #ffffff20; }
+@media(max-width:370px) { .shop-grid { gap:6px; } .shop-card { min-height:130px; } .shop-name { font-size:11px; } #brand-rating .rating-badge { min-width:23px; height:23px; } }
+

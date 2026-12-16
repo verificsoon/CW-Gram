@@ -45,6 +45,17 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/auth/me',null,login.token)).user.id,alice.user.id);
     assert.equal((await api('GET','/api/auth/sessions',null,login.token)).sessions.length,2);
     await api('GET','/api/admin/overview',null,login.token,403);
+    const owner=await api('POST','/api/auth/login',{phone:'+8888888888888',password:env.OWNER_PASS,cloudPassword:env.OWNER_CLOUD_PASS});
+    assert.equal(alice.user.rating.level,0);
+    const ratingGrant={targetUserId:alice.user.id,action:'rating',amount:1500};
+    await api('POST','/api/admin/grant',ratingGrant,alice.token,403);
+    await api('POST','/api/admin/grant',{...ratingGrant,amount:'1.5'},owner.token,400);
+    const grant=await api('POST','/api/admin/grant',ratingGrant,owner.token);
+    assert.equal(grant.target.rating.level,3);
+    assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.rating.points,1500);
+    await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'stars',amount:100},owner.token);
+    await api('POST','/api/gifts/buy',{kind:'regular',idOrSlug:'heart'},alice.token);
+    assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
     const {chat}=await api('POST','/api/chats/dm',{peerId:bob.user.id},login.token);
     socket=new WebSocket('ws://127.0.0.1:'+port+'?token='+bob.token);
     await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
@@ -65,6 +76,8 @@ async function api(method, path, body, token, status=200) {
     assert.ok(persisted,'Message written to PostgreSQL');
     socket.close(); await stop(); await start();
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
+    assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
   } finally { if(socket) socket.terminate(); await stop(); await pool.end(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});
+

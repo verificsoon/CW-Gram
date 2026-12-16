@@ -4,6 +4,7 @@ const WebSocket = require('ws');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { ratingOf, parseRating, addRating } = require('./rating');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -338,7 +339,7 @@ function sanitizeSelf(u) {
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName,
     username: u.username, bio: u.bio, birthday: u.birthday, address: u.address,
     avatar: u.avatar, color: u.color, isAdmin: u.role === 'admin',
-    verified: u.verified, premium: u.premium, stars: u.stars, ton: u.ton,
+    verified: u.verified, premium: u.premium, stars: u.stars, ton: u.ton, rating: ratingOf(u),
     starHistory: u.starHistory || [], contacts: u.contacts || [], blocked: u.blocked || [],
     privacy: u.privacy, settings: u.settings, online: u.online, lastSeen: u.lastSeen
   };
@@ -358,6 +359,7 @@ function sanitizePublicUser(u, viewerId) {
     color: u.color,
     verified: u.verified,
     premium: u.premium,
+    rating: ratingOf(u),
     phone: canSeePrivacy(u, viewerId, 'phone') ? u.phone : null,
     birthday: canSeePrivacy(u, viewerId, 'birthday') ? u.birthday : null,
     address: u.address,
@@ -822,11 +824,14 @@ app.get('/api/catalog', requireAuth, (req, res) => {
 
 app.post('/api/gifts/buy', requireAuth, (req, res) => {
   const { kind, idOrSlug, targetChatId = null } = req.body;
+  if (!['regular', 'nft'].includes(kind)) return res.status(400).json({ error: 'Неизвестный вид подарка' });
+  if (targetChatId && (!db.chats[targetChatId]?.members.includes(req.user.id) || db.chats[targetChatId].type !== 'dm')) return res.status(400).json({ error: 'Выберите личный чат' });
   const tpl = kind === 'nft' ? NFT_GIFTS.find(x => x.slug === idOrSlug) : REGULAR_GIFTS.find(x => x.id === idOrSlug);
   if (!tpl) return res.status(404).json({ error: 'Подарок не найден' });
   if (req.user.stars < tpl.stars) return res.status(400).json({ error: 'Недостаточно звёзд ★' });
 
   req.user.stars -= tpl.stars;
+  addRating(req.user, tpl.stars);
   req.user.starHistory.unshift({ title: `Покупка: ${tpl.name}`, amount: `-${tpl.stars} ★`, at: Date.now() });
 
   const gift = {
@@ -867,8 +872,12 @@ app.post('/api/gifts/:uid/pin', requireAuth, (req, res) => {
 app.post('/api/gifts/:uid/sale', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || g.ownerId !== req.user.id) return res.status(403).json({ error: 'Не ваш подарок' });
+  if (!g.forSale) {
+    const price = parseRating(req.body.price);
+    if (price === null || price === 0) return res.status(400).json({ error: 'Введите целую положительную цену' });
+    g.salePrice = price;
+  }
   g.forSale = !g.forSale;
-  if (g.forSale && req.body.price > 0) g.salePrice = parseInt(req.body.price, 10);
   saveDB();
   res.json({ gift: g });
 });
@@ -876,9 +885,11 @@ app.post('/api/gifts/:uid/sale', requireAuth, (req, res) => {
 app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
   const g = db.gifts[req.params.uid];
   if (!g || !g.forSale || g.ownerId === req.user.id) return res.status(400).json({ error: 'Лот недоступен' });
+  if (!Number.isSafeInteger(g.salePrice) || g.salePrice <= 0) return res.status(400).json({ error: 'Некорректная цена лота' });
   if (req.user.stars < g.salePrice) return res.status(400).json({ error: 'Недостаточно звёзд ★' });
   const seller = db.users[g.ownerId];
   req.user.stars -= g.salePrice;
+  addRating(req.user, g.salePrice);
   req.user.starHistory.unshift({ title: `Покупка с маркета: ${g.name}`, amount: `-${g.salePrice} ★`, at: Date.now() });
   if (seller) {
     seller.stars += g.salePrice;
@@ -918,17 +929,24 @@ app.post('/api/calls', requireAuth, (req, res) => {
 app.get('/api/admin/overview', requireAuth, requireAdmin, (req, res) => {
   const users = Object.values(db.users).map(u => ({
     id: u.id, phone: u.phone, firstName: u.firstName, lastName: u.lastName, username: u.username,
-    stars: u.stars, ton: u.ton, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role
+    stars: u.stars, ton: u.ton, verified: u.verified, premium: u.premium, banned: u.banned, role: u.role, rating: ratingOf(u)
   }));
   res.json({ users, totalChats: Object.keys(db.chats).length, totalGifts: Object.keys(db.gifts).length, audit: db.adminAudit.slice(0, 30) });
 });
 
 app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
   const { targetUserId, action, amount, giftKind, giftKey, giftNum } = req.body;
-  const target = db.users[targetUserId];
+  const target = Object.hasOwn(db.users, targetUserId) ? db.users[targetUserId] : null;
   if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
 
-  if (action === 'stars') {
+  let auditDetails = `${action} -> ${target.firstName}`;
+  if (action === 'rating') {
+    const points = parseRating(amount);
+    if (points === null) return res.status(400).json({ error: 'Рейтинг: целое число от 0 до 1 000 000 000' });
+    const previous = ratingOf(target).points;
+    target.ratingPoints = points;
+    auditDetails = `Рейтинг: ${previous} → ${points} (${target.firstName})`;
+  } else if (action === 'stars') {
     const amt = parseInt(amount, 10) || 0;
     target.stars += amt;
     target.starHistory.unshift({ title: 'Начисление системой', amount: `+${amt} ★`, at: Date.now() });
@@ -951,9 +969,9 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
       pinned: false, forSale: false, salePrice: tpl.stars, createdAt: Date.now()
     };
     db.gifts[g.uid] = g;
-  }
+  } else return res.status(400).json({ error: 'Неизвестное действие' });
 
-  db.adminAudit.unshift({ id: uid(), adminId: req.user.id, action, targetUserId: target.id, details: `${action} -> ${target.firstName}`, createdAt: Date.now() });
+  db.adminAudit.unshift({ id: uid(), adminId: req.user.id, action, targetUserId: target.id, details: auditDetails, createdAt: Date.now() });
   saveDB();
   pushToUser(target.id, 'user:update', sanitizeSelf(target));
   res.json({ ok: true, target: sanitizeSelf(target) });
@@ -983,3 +1001,4 @@ initDB()
     console.error('Ошибка запуска CW-Gram:', err);
     process.exit(1);
   });
+
