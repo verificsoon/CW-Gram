@@ -980,3 +980,18 @@ body.light .set-row:nth-child(3n) .set-ico{color:#7854b5}body.light .set-row:nth
 .account-note{font-size:12px;line-height:1.55;margin-top:12px;text-align:center}.account-note a{color:var(--cyan)}
 #account-add:disabled{opacity:.5;cursor:not-allowed}
 .market-sale-list{display:grid;gap:8px;margin-top:12px}.market-sale-row{display:flex;align-items:center;gap:10px;padding:12px;background:var(--card);border-radius:16px}.market-sale-row>span:nth-child(2){flex:1;min-width:0}.market-sale-row b,.market-sale-row small{display:block;overflow-wrap:anywhere}.market-sale-row small{color:var(--muted);font-size:12px;margin-top:4px}.market-sale-row a{width:auto;flex:none;text-decoration:none;padding:10px 12px}
+
+/* Unified welcome panel */
+#auth-screen{display:flex;align-items:center;justify-content:flex-start;gap:22px;padding:clamp(20px,5vh,48px) 20px;background:radial-gradient(ellipse at 50% 0,#25718a33,transparent 65%),var(--bg)}
+#auth-screen .auth-identity{align-self:center;border:0;padding:0;background:none;min-height:0}
+#auth-screen .auth-panel{width:100%;max-width:460px;margin:0 auto;padding:24px;border:1px solid var(--div);border-radius:26px;background:var(--card);box-shadow:0 20px 70px #0003}
+.welcome-device{text-align:center}.welcome-device h1{font-size:clamp(21px,4vw,28px);margin-bottom:10px}.welcome-device p{color:var(--muted)}
+.welcome-slides{position:relative;height:155px;margin:18px 0;overflow:hidden}
+.welcome-slide{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:9px;opacity:0;animation:cwWelcome 12s infinite}
+.welcome-slide:nth-child(2){animation-delay:4s}.welcome-slide:nth-child(3){animation-delay:8s}
+.welcome-slide .cw-ico{width:50px;height:50px;color:var(--cyan)}.welcome-slide span{color:var(--muted);font-size:13px}
+@keyframes cwWelcome{0%,30%{opacity:1;transform:translateX(0)}34%,96%{opacity:0;transform:translateX(-18px)}100%{opacity:1;transform:translateX(0)}}
+.device-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.device-options button{display:grid;justify-items:center;gap:12px;padding:18px 8px;border:1px solid var(--div);border-radius:18px;background:var(--card2);color:var(--text);font-weight:600;cursor:pointer}.device-options button:hover,.device-options button:focus-visible{border-color:var(--cyan)}.device-options .cw-ico{width:34px;height:34px;color:var(--cyan)}.welcome-back{margin-bottom:18px}
+html[data-cw-device="mobile"] .app{max-width:440px}
+@media(min-width:900px){html[data-cw-device="mobile"] .shell{padding-left:0}html[data-cw-device="mobile"] .nav-pill{left:12px;right:12px;top:auto;bottom:12px;width:auto;height:64px;flex-direction:row;padding:4px;justify-content:space-around;border-radius:20px}html[data-cw-device="mobile"] .nav-i{flex:1;width:auto;height:54px}html[data-cw-device="mobile"] .rail-logo,html[data-cw-device="mobile"] .desktop-empty{display:none!important}html[data-cw-device="mobile"] #view-chats{width:100%;max-width:none;padding-bottom:90px}html[data-cw-device="mobile"] #chat-room,html[data-cw-device="mobile"] .app:has(#view-chats:not(.hidden)) #chat-room,html[data-cw-device="mobile"] #global-search-screen,html[data-cw-device="mobile"] #peer-profile-screen{left:0}}
+@media(prefers-reduced-motion:reduce){.welcome-slide{animation:none!important;display:none}.welcome-slide:first-child{display:grid;opacity:1}}
