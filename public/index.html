@@ -61,14 +61,14 @@
         <div class="fg">
           <label class="number-field"><span>+888</span><input id="r-phone" class="tf" type="tel" inputmode="numeric" maxlength="6" placeholder="12-345" aria-label="Пять цифр номера CW-Gram" oninput="formatNumberSuffix(this)" /></label>
           <input id="r-code" class="tf" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код из Telegram" aria-label="Шестизначный код из Telegram" />
-          <label class="ava-up"><img id="reg-avatar-preview" class="hidden" alt="Аватар" /><span id="reg-avatar-placeholder" class="ava-ph">Фото профиля</span><input type="file" accept="image/*" hidden onchange="uploadAvatarFile(this,'reg-avatar-preview','reg-avatar-placeholder',v=>regAva=v)" /></label><input id="r-first" class="tf" type="text" placeholder="Имя *" />
+          <button type="button" class="btn2" id="reg-next" onclick="advanceCwRegistration()">Продолжить</button><div id="reg-profile-fields" class="hidden"><label class="ava-up"><img id="reg-avatar-preview" class="hidden" alt="Аватар" /><span id="reg-avatar-placeholder" class="ava-ph">Фото профиля</span><input type="file" accept="image/*" hidden onchange="uploadAvatarFile(this,'reg-avatar-preview','reg-avatar-placeholder',v=>regAva=v)" /></label><input id="r-first" class="tf" type="text" placeholder="Имя *" />
           <input id="r-last" class="tf" type="text" maxlength="80" placeholder="Фамилия (необязательно)" />
           <input id="r-user" class="tf" type="text" maxlength="33" placeholder="Юзернейм (от 5 символов)" />
           <input id="r-bio" type="hidden" value="" />
           <input id="r-pass" class="tf" minlength="8" maxlength="256" type="password" autocomplete="new-password" placeholder="Пароль (от 8 символов) *" />
-          <input id="r-cloud" class="tf" minlength="8" maxlength="256" type="password" autocomplete="new-password" placeholder="Другой облачный пароль (от 8) *" />
+          <input id="r-cloud" class="tf" minlength="8" maxlength="256" type="password" autocomplete="new-password" placeholder="Другой облачный пароль (от 8) *" /></div>
         </div>
-        <button class="btn1" id="btn-reg" disabled onclick="handleRegister()">Зарегистрироваться</button>
+        <button class="btn1 hidden" id="btn-reg" disabled onclick="handleRegister()">Зарегистрироваться</button>
       </div>
       </div>
       </div>
