@@ -86,6 +86,9 @@ function uploadAvatarFile(inp, prevId, phId, cb) {
 }
 
 // ==================== АВТОРИЗАЦИЯ И WEBSOCKET ====================
+function chooseCwDevice(mode){document.documentElement.dataset.cwDevice=mode;document.getElementById('welcome-device').classList.add('hidden');document.getElementById('auth-forms').classList.remove('hidden');setAuthMode('reg');}
+function resetCwDevice(){delete document.documentElement.dataset.cwDevice;document.getElementById('welcome-device').classList.remove('hidden');document.getElementById('auth-forms').classList.add('hidden');}
+function advanceCwRegistration(){if(!registrationEnabled)return showToast('Бот пока недоступен');if(!/^\d{5}$/.test($('r-phone').value.replace(/\D/g,''))||!/^\d{6}$/.test($('r-code').value.trim()))return showToast('Введите номер и шестизначный код из Telegram');$('reg-profile-fields').classList.remove('hidden');$('btn-reg').classList.remove('hidden');$('reg-next').classList.add('hidden');$('r-first').focus();}
 function setAuthMode(m) {
   if(m==='reg')loadRegistrationConfig();
   $('tab-login').classList.toggle('active', m === 'login');
@@ -93,13 +96,13 @@ function setAuthMode(m) {
   $('form-login').classList.toggle('hidden', m !== 'login');
   $('form-reg').classList.toggle('hidden', m !== 'reg');
   $('auth-heading').textContent = m === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт';
-  $('auth-description').textContent = m === 'login' ? 'Укажите номер CW-Gram и оба пароля' : 'Номер и код выдаёт бот CW-Gram';
+  $('auth-description').textContent = m === 'login' ? 'Укажите номер CW-Gram и код из Telegram' : 'Номер и код выдаёт бот CW-Gram';
   $('tab-login').setAttribute('aria-pressed',String(m === 'login')); $('tab-reg').setAttribute('aria-pressed',String(m === 'reg'));
 }
 
 async function handleLogin() {
   try {
-    const res = await api('POST', '/api/auth/login', { phone: $('l-phone').value, password: $('l-pass').value, cloudPassword: $('l-cloud').value });
+    const legacy=$('legacy-login').open; const res = legacy ? await api('POST','/api/auth/login',{phone:$('l-phone').value,password:$('l-pass').value,cloudPassword:$('l-cloud').value}) : await api('POST','/api/auth/telegram-login',{phone:$('l-phone').value,code:$('l-code').value.trim()});
     token = res.token; localStorage.setItem('cw_token', token); rememberAccount(token); currentUser = res.user; await bootApp();
   } catch (e) { showToast(e.message); }
 }
@@ -122,7 +125,7 @@ async function handleRegister() {
   try {
     const res = await api('POST', '/api/auth/register', {
       phone: cwNumberValue('r-phone'), firstName: $('r-first').value, lastName: $('r-last').value,
-      username: $('r-user').value, bio: $('r-bio').value, avatar: null,
+      username: $('r-user').value, bio: $('r-bio').value, avatar: regAva,
       password: $('r-pass').value, cloudPassword: $('r-cloud').value,code:$('r-code').value.trim()
     });
     token = res.token; localStorage.setItem('cw_token', token); rememberAccount(token); currentUser = res.user; regAva = null; await bootApp();const support=chats.find(c=>c.botId==='cw-support');if(support)openChat(support.id);
@@ -296,10 +299,11 @@ function applySettings() {
   if (!currentUser) return;
   const s = currentUser.settings || {};
   document.body.classList.toggle('light', s.theme === 'light');
+  document.body.classList.toggle('glass-mode', s.theme === 'glass');
   document.body.classList.toggle('snow-on',!!s.snow);
   document.querySelector('.desktop-empty').dataset.scene=selectedScene();
   document.documentElement.style.setProperty('--msg-fs', (s.fontSize || 15) + 'px');
-  $('theme-sub').textContent = `${s.theme === 'light' ? 'Светлая' : 'Тёмная'} • ${s.fontSize || 15}px`;
+  $('theme-sub').textContent = `${s.theme === 'glass' ? 'Liquid Glass' : s.theme === 'light' ? 'Светлая' : 'Тёмная'} • ${s.fontSize || 15}px`;
   $('notif-sub').textContent = s.notifications !== false ? 'Включены' : 'Выключены';
   $('dl-sub').textContent = `Автозагрузка: ${s.autoDownload !== false ? 'Вкл' : 'Выкл'}`;
 }
@@ -370,10 +374,10 @@ function openChatAppearanceModal(){
   const s=currentUser.settings||{};
   openModal(`${modalHead('Оформление')}<div class="chat-preview" id="appearance-preview" data-scene="${selectedScene()}"><div class="msg in">Как тебе новый фон?</div><div class="msg out">Очень красиво!</div></div>
     <h4 class="sheet-section-title">Обои чатов</h4>${scenePicker()}
-    <label class="field-label" for="ap-th">Тема</label><select class="tf note-field" id="ap-th"><option value="dark">Тёмная</option><option value="light">Светлая</option></select>
+    <label class="field-label" for="ap-th">Тема</label><select class="tf note-field" id="ap-th"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="glass">iOS · Liquid Glass</option></select>
     <label class="field-label" for="ap-fs">Размер текста</label><select class="tf note-field" id="ap-fs">${[14,15,17].map(n=>`<option value="${n}">${n} пикс.</option>`).join('')}</select>
     <button class="btn1 shop-back" onclick="saveAppearance()">Применить</button>`,'screen');
-  $('ap-th').value=s.theme==='light'?'light':'dark';
+  $('ap-th').value=['light','glass'].includes(s.theme)?s.theme:'dark';
   $('ap-fs').value=s.fontSize||15;
   $('ap-fs').onchange=()=>$('appearance-preview').style.setProperty('--msg-fs',$('ap-fs').value+'px');
 }
