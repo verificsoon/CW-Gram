@@ -1,0 +1,8 @@
+CW-Gram • wallpapers
+Unsplash License — https://unsplash.com/license
+Aurora — https://unsplash.com/photos/EvKBHBGgaUo
+Dusk — https://unsplash.com/photos/-q9hvImyVto
+Dawn — https://unsplash.com/photos/ko6bm-cNL-U
+
+3D gift images in ../art are from Microsoft Fluent Emoji
+https://github.com/microsoft/fluentui-emoji — see ../art/LICENSE.txt

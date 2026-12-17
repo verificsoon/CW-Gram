@@ -155,6 +155,9 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await inventory()).items.find(p=>p.id==='number:88888').status,'sold');
     const numberLogin=await api('POST','/api/auth/login',{...b,phone:'+888 88-888'});
     assert.equal(numberLogin.user.id,bob.user.id);
+    const appearance=await api('PATCH','/api/profile/settings',{wallpaper:'aurora'},alice.token);
+    assert.equal(appearance.settings.wallpaper,'aurora');
+    assert.equal((await api('PATCH','/api/profile/settings',{wallpaper:'invalid'},alice.token)).settings.wallpaper,'aurora');
     let persisted=false;
     for(let i=0;i<80;i++){
       const {rows}=await pool.query('SELECT payload FROM cwgram_state WHERE id=1');
@@ -170,6 +173,7 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await inventory()).items.find(p=>p.id==='number:88888').status,'sold');
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.marketPurchases[0].value,'void');
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.settings.snow,true);
+    assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.settings.wallpaper,'aurora');
     if (process.env.CW_BROWSER_TEST === '1') await require('./rating-browser.cjs').checkRatingBrowser(base,bob.token,alice.user.id,owner.token);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
   } finally { if(socket) socket.terminate(); await stop(); await pool.end(); }
