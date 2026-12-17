@@ -299,10 +299,11 @@ function applySettings() {
   if (!currentUser) return;
   const s = currentUser.settings || {};
   document.body.classList.toggle('light', s.theme === 'light');
+  document.body.classList.toggle('glass-mode', s.theme === 'glass');
   document.body.classList.toggle('snow-on',!!s.snow);
   document.querySelector('.desktop-empty').dataset.scene=selectedScene();
   document.documentElement.style.setProperty('--msg-fs', (s.fontSize || 15) + 'px');
-  $('theme-sub').textContent = `${s.theme === 'light' ? 'Светлая' : 'Тёмная'} • ${s.fontSize || 15}px`;
+  $('theme-sub').textContent = `${s.theme === 'glass' ? 'Liquid Glass' : s.theme === 'light' ? 'Светлая' : 'Тёмная'} • ${s.fontSize || 15}px`;
   $('notif-sub').textContent = s.notifications !== false ? 'Включены' : 'Выключены';
   $('dl-sub').textContent = `Автозагрузка: ${s.autoDownload !== false ? 'Вкл' : 'Выкл'}`;
 }
@@ -373,10 +374,10 @@ function openChatAppearanceModal(){
   const s=currentUser.settings||{};
   openModal(`${modalHead('Оформление')}<div class="chat-preview" id="appearance-preview" data-scene="${selectedScene()}"><div class="msg in">Как тебе новый фон?</div><div class="msg out">Очень красиво!</div></div>
     <h4 class="sheet-section-title">Обои чатов</h4>${scenePicker()}
-    <label class="field-label" for="ap-th">Тема</label><select class="tf note-field" id="ap-th"><option value="dark">Тёмная</option><option value="light">Светлая</option></select>
+    <label class="field-label" for="ap-th">Тема</label><select class="tf note-field" id="ap-th"><option value="dark">Тёмная</option><option value="light">Светлая</option><option value="glass">iOS · Liquid Glass</option></select>
     <label class="field-label" for="ap-fs">Размер текста</label><select class="tf note-field" id="ap-fs">${[14,15,17].map(n=>`<option value="${n}">${n} пикс.</option>`).join('')}</select>
     <button class="btn1 shop-back" onclick="saveAppearance()">Применить</button>`,'screen');
-  $('ap-th').value=s.theme==='light'?'light':'dark';
+  $('ap-th').value=['light','glass'].includes(s.theme)?s.theme:'dark';
   $('ap-fs').value=s.fontSize||15;
   $('ap-fs').onchange=()=>$('appearance-preview').style.setProperty('--msg-fs',$('ap-fs').value+'px');
 }
