@@ -100,7 +100,7 @@ function setAuthMode(m) {
 async function handleLogin() {
   try {
     const res = await api('POST', '/api/auth/login', { phone: $('l-phone').value, password: $('l-pass').value, cloudPassword: $('l-cloud').value });
-    token = res.token; localStorage.setItem('cw_token', token); currentUser = res.user; await bootApp();
+    token = res.token; localStorage.setItem('cw_token', token); rememberAccount(token); currentUser = res.user; await bootApp();
   } catch (e) { showToast(e.message); }
 }
 
@@ -125,13 +125,67 @@ async function handleRegister() {
       username: $('r-user').value, bio: $('r-bio').value, avatar: null,
       password: $('r-pass').value, cloudPassword: $('r-cloud').value,code:$('r-code').value.trim()
     });
-    token = res.token; localStorage.setItem('cw_token', token); currentUser = res.user; regAva = null; await bootApp();const support=chats.find(c=>c.botId==='cw-support');if(support)openChat(support.id);
+    token = res.token; localStorage.setItem('cw_token', token); rememberAccount(token); currentUser = res.user; regAva = null; await bootApp();const support=chats.find(c=>c.botId==='cw-support');if(support)openChat(support.id);
   } catch (e) { showToast(e.message); } finally {button.disabled=!registrationEnabled;}
+}
+
+// Save authenticated sessions, never passwords. Reload on a switch to isolate chat state, drafts and sockets.
+const ACCOUNT_KEY='cw_saved_accounts_v1';
+let accountRows=[],accountLimit=3;
+function savedAccounts(){
+ try{const items=JSON.parse(localStorage.getItem(ACCOUNT_KEY)||'[]');return Array.isArray(items)?[...new Set(items.filter(t=>typeof t==='string'&&/^[a-f0-9]{64}$/.test(t)))].slice(0,4):[];}catch{return [];}
+}
+function storeAccounts(tokens){localStorage.setItem(ACCOUNT_KEY,JSON.stringify([...new Set(tokens)].slice(0,4)));}
+function rememberAccount(t){storeAccounts([t,...savedAccounts().filter(x=>x!==t)]);}
+async function validateAccounts(extra=[]){
+ const candidates=[...new Set([...savedAccounts(),...extra])].filter(t=>t!==token).slice(0,4);
+ return api('POST','/api/auth/accounts',{tokens:candidates});
+}
+function acceptAccounts(result){accountRows=result.accounts;accountLimit=result.limit;storeAccounts(accountRows.map(a=>a.token));}
+async function openAccountSwitcher(){
+ try{
+  const result=await validateAccounts();acceptAccounts(result);
+  openModal(`${modalHead('Аккаунты')}<div class="account-count"><b>${accountRows.length} из ${accountLimit}</b><span>${accountLimit===4?'Coin Aura · до 4 аккаунтов':'До 3 аккаунтов'}</span></div><div class="account-list">${accountRows.map((a,i)=>`<div class="account-list-row"><button type="button" class="account-select" onclick="switchSavedAccount(${i})"><span class="account-avatar">${esc(a.name[0]||'C')}</span><span class="account-text"><b>${esc(a.name)} ${a.premium?uiIcon('aura'):''}</b><small>${esc(a.phone)}</small></span>${a.current?uiIcon('check'):uiIcon('arrow')}</button>${a.current?'':'<button type="button" class="account-remove" aria-label="Выйти из аккаунта" onclick="removeSavedAccount('+i+')">'+uiIcon('close')+'</button>'}</div>`).join('')}</div>${result.overflow?'<p class="muted">Лимит изменился. Лишний сеанс убран из списка.</p>':''}<button id="account-add" class="btn1" onclick="openAccountLogin()" ${accountRows.length>=accountLimit?'disabled':''}>${uiIcon('plus')} Добавить аккаунт</button>${accountRows.length>=accountLimit?'<p class="muted account-note">Лимит достигнут. Освободите место'+(accountLimit===3?' или подключите Coin Aura':'')+'.</p>':''}`);
+ }catch(e){showToast(e.message);}
+}
+function openAccountLogin(){
+ if(accountRows.length>=accountLimit)return showToast('Достигнут лимит аккаунтов');
+ openModal(`${modalHead('Добавить аккаунт','openAccountSwitcher()')}<form id="account-login-form" onsubmit="event.preventDefault();addAccountLogin(this)"><div class="fg"><label class="auth-field"><span>Номер CW-Gram</span><input id="add-phone" class="tf" type="tel" autocomplete="tel" placeholder="+888 12-345" required></label><label class="auth-field"><span>Пароль</span><input id="add-pass" class="tf" type="password" maxlength="256" autocomplete="current-password" required></label><label class="auth-field"><span>Облачный пароль</span><input id="add-cloud" class="tf" type="password" maxlength="256" autocomplete="off" required></label></div><button class="btn1" type="submit">Войти и добавить</button></form><p class="muted account-note">Для нового аккаунта получите номер в <a href="https://t.me/cw_gram_bot" target="_blank" rel="noopener noreferrer">@cw_gram_bot</a> и зарегистрируйтесь отдельно. Один Telegram — один новый аккаунт.</p>`);
+}
+async function revokeSaved(t){try{await fetch('/api/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+t},keepalive:true});}catch{}}
+async function addAccountLogin(form){
+ const button=form.querySelector('button[type=submit]');if(button.disabled)return;button.disabled=true;let issued=null;
+ try{
+  const before=await validateAccounts();acceptAccounts(before);
+  if(accountRows.length>=accountLimit)throw Error('Достигнут лимит аккаунтов');
+  const r=await api('POST','/api/auth/login',{phone:$('add-phone').value,password:$('add-pass').value,cloudPassword:$('add-cloud').value});issued=r.token;
+  const existing=accountRows.find(a=>a.id===r.user.id);
+  if(existing){await revokeSaved(issued);issued=null;return switchSavedAccount(accountRows.indexOf(existing));}
+  const result=await validateAccounts([issued]);
+  if(!result.accounts.some(a=>a.token===issued))throw Error('Достигнут лимит аккаунтов');
+  acceptAccounts(result);issued=null;await openAccountSwitcher();showToast('Аккаунт добавлен');
+ }catch(e){if(issued)await revokeSaved(issued);showToast(e.message);}finally{button.disabled=false;}
+}
+async function switchSavedAccount(i){
+ const chosen=accountRows[i];if(!chosen)return;
+ if(chosen.token===token)return closeModal();
+ try{
+  const result=await validateAccounts();acceptAccounts(result);
+  if(!accountRows.some(a=>a.token===chosen.token))throw Error('Сеанс завершён или лимит изменился');
+  endCall(true);localStorage.setItem('cw_token',chosen.token);location.reload();
+ }catch(e){showToast(e.message);openAccountSwitcher();}
+}
+async function removeSavedAccount(i){
+ const chosen=accountRows[i];if(!chosen||chosen.token===token)return;
+ if(!confirm('Выйти из этого аккаунта на устройстве?'))return;
+ await revokeSaved(chosen.token);storeAccounts(savedAccounts().filter(t=>t!==chosen.token));await openAccountSwitcher();
 }
 
 function logout(silent = false) {
   endCall(true);
-  if (!silent && token) api('POST', '/api/auth/logout').catch(() => {});
+  const previousToken=token,remaining=savedAccounts().filter(t=>t!==previousToken);
+  storeAccounts(remaining);
+  if (!silent && previousToken) revokeSaved(previousToken);
   $('photo-dialog').close();$('gift-filter').value='all';
   document.querySelectorAll('.secret-input input').forEach(field=>{if(field.type==='text')field.nextElementSibling.click();field.value='';});
   token = null; currentUser = null; localStorage.removeItem('cw_token');
@@ -142,6 +196,7 @@ function logout(silent = false) {
   for (const id of ['msgs-list', 'gs-results', 'peer-profile-body', 'm-sheet']) $(id).replaceChildren();
   $('m-inp').value = ''; setConnectionStatus(false);
   $('app-shell').classList.add('hidden'); $('auth-screen').classList.remove('hidden');
+  if(remaining.length){localStorage.setItem('cw_token',remaining[0]);location.reload();}
 }
 
 function setConnectionStatus(online) {
@@ -229,7 +284,7 @@ function refreshAllData() {
 async function loadAllData(requestToken) {
   const [meR, chR, coR, stR, catR] = await Promise.all([api('GET','/api/auth/me'), api('GET','/api/chats'), api('GET','/api/contacts'), api('GET','/api/stories'), api('GET','/api/catalog')]);
   if (!requestToken || requestToken !== token) return;
-  currentUser = meR.user; chats = chR.chats; contacts = coR.contacts; blockedUsers = coR.blocked; stories = stR.stories; catalog = catR;
+  currentUser = meR.user; rememberAccount(requestToken); chats = chR.chats; contacts = coR.contacts; blockedUsers = coR.blocked; stories = stR.stories; catalog = catR;
   const uR = await api('GET', `/api/users/${currentUser.id}`);
   if (requestToken !== token) return;
   myGifts = uR.user.gifts || []; selfChannel=uR.channel;
@@ -483,7 +538,7 @@ function renderChats() {
     return `<button class="c-row chat-${c.type} ${c.muted?'is-muted':''} ${activeChatId === c.id ? 'is-active':''}" data-chat-id="${esc(c.id)}" onclick="openChat(this.dataset.chatId)" aria-current="${activeChatId===c.id?'true':'false'}"><span class="ava" style="background-color:${color}">${ava}${c.peer?.online?'<span class="online-dot"></span>':''}</span><span class="c-mid"><span class="c-r1"><span class="c-title"><span class="c-name">${esc(c.title)}</span>${verifiedBadge(c.peer,false)} ${supporterBadge(c.peer,false)} ${premiumBadge(c.peer)} ${c.peer ? ratingBadge(c.peer,false) : ''} ${c.muted?uiIcon('mute'):''}</span><span class="c-time">${last&&last.senderId===currentUser.id?'<span style="color:var(--cyan)">'+uiIcon(last.readBy?.length>1?'checks':'check')+'</span>':''} ${esc(time)} ${c.pinned?uiIcon('pin'):''}</span></span><span class="c-r1" style="margin:0;"><span class="c-sub">${draft?'<b class="draft">Черновик</b> '+esc(draft):(last?.type==='photo'&&last.mediaUrl?'<img class="tiny-photo" src="'+esc(last.mediaUrl)+'" alt="">':'')+(last?.senderId===currentUser.id?'<b class="me-label">Вы</b> · ':'')+esc(sub)}</span>${c.unread?`<span class="badge-cnt">${c.unread}</span>`:''}</span></span></button>`;
   }).join('') : `<div class="empty-content"><div class="empty-mark">${uiIcon(activeFolder==='archived'?'archive':'chat')}</div><h2>${activeFolder==='archived'?'Архив пуст':activeFolder==='unread'?'Всё прочитано':'Чатов пока нет'}</h2><p>${activeFolder==='archived'?'Архивированные переписки появятся здесь.':activeFolder==='unread'?'Здесь появятся непрочитанные чаты.':'Найдите человека, чтобы начать переписку.'}</p>${activeFolder==='archived'?'':'<button class="btn2" onclick="openGlobalSearch()">Найти человека</button>'}</div>`;
 }
-function openChatsMenu() { openModal(`${modalHead('Чаты')}<div class="action-menu"><button onclick="closeModal();openGlobalSearch()">${uiIcon('search')} Найти собеседника</button><button onclick="closeModal();openNewChatModal()">${uiIcon('new')} Создать группу или канал</button><button onclick="closeModal();joinByCodePrompt()">${uiIcon('link')} Войти по коду</button><button onclick="openBots()">${uiIcon('shield')} Боты</button><button onclick="openChatAppearanceModal()">${uiIcon('settings')} Оформление</button></div>`); }
+function openChatsMenu() { openModal(`${modalHead('Чаты')}<div class="action-menu"><button onclick="openAccountSwitcher()">${uiIcon('people')} Аккаунты</button><button onclick="closeModal();openGlobalSearch()">${uiIcon('search')} Найти собеседника</button><button onclick="closeModal();openNewChatModal()">${uiIcon('new')} Создать группу или канал</button><button onclick="closeModal();joinByCodePrompt()">${uiIcon('link')} Войти по коду</button><button onclick="openBots()">${uiIcon('shield')} Боты</button><button onclick="openChatAppearanceModal()">${uiIcon('settings')} Оформление</button></div>`); }
 function openNewChatModal() {
   const mem = contacts.map(u => `<label style="display:flex;gap:8px;padding:5px 0;"><input type="checkbox" class="nc-m" value="${u.id}"> ${esc(u.firstName)} ${esc(u.lastName)}</label>`).join('');
   openModal(`<h3 style="margin-bottom:12px;">Создать группу / канал</h3><div class="fg"><select id="nc-t" class="tf"><option value="group">Группа</option><option value="channel">Канал</option></select><input id="nc-n" class="tf" placeholder="Название *"/><input id="nc-d" class="tf" placeholder="Описание"/><select id="nc-p" class="tf"><option value="true">Публичный</option><option value="false">Приватный</option></select></div>${mem?`<div style="max-height:120px;overflow-y:auto;margin-bottom:10px;">${mem}</div>`:''}<button class="btn1" onclick="createChatGroup()">Создать</button>`);
@@ -726,6 +781,7 @@ function renderSettings() {
   $('set-stars').textContent = (u.stars || 0).toLocaleString('ru-RU');
   $('set-grm').textContent=formatBalance(u.kcoin)+' C-Coins';$('snow-sub').textContent=u.settings?.snow?'Включён':'Выключен';$('set-hero').style.cssText=bannerStyle(u.banner);
   $('prem-sub').textContent = u.premium ? 'Активен' : 'Особый статус и оформление';
+  $('accounts-sub').textContent='Переключить или добавить аккаунт';
   $('owner-blk').classList.toggle('hidden', !u.isAdmin);
 }
 
@@ -790,7 +846,7 @@ async function revokeSession(id) {
   try { await api('DELETE', '/api/auth/sessions/' + encodeURIComponent(id)); await openSessionsModal(); showToast('Сессия завершена'); }
   catch(e) { showToast(e.message); }
 }
-function openSettingsMoreMenu() { openModal(`<button class="btn2" style="color:var(--red);" onclick="closeModal();logout()">Выйти из аккаунта</button>`); }
+function openSettingsMoreMenu() { openModal(`<button class="btn2" onclick="openAccountSwitcher()">${uiIcon('people')} Аккаунты</button><button class="btn2" style="color:var(--red);" onclick="closeModal();logout()">Выйти из аккаунта</button>`); }
 function openQrModal() { openModal(`<div style="text-align:center;padding:16px 0;"><div class="cw-logo" style="margin:0 auto 12px;">C</div><h3>${esc(currentUser.firstName)} ${esc(currentUser.lastName)}</h3><p class="muted" style="margin:6px 0 14px;">${esc(currentUser.username || currentUser.phone)}</p><button class="btn2" onclick="copyTxt('${esc(currentUser.username||currentUser.id)}')">Копировать ссылку</button></div>`); }
 function openAboutModal() { openModal(`<div style="text-align:center;padding:14px 0;"><div class="cw-logo">C</div><h3>CW-Gram v1.0</h3><p class="muted" style="margin-top:8px;font-size:13.5px;">Мессенджер в реальном времени с поддержкой чатов, каналов, историй, подарков и серверной авторизацией.</p></div>`); }
 
@@ -809,7 +865,15 @@ function openStarsBuy(amount = 500) {
   openModal(`${modalHead('Купить звёзды','openStarsModal()')}<div class="purchase-intro"><div class="wallet-art"><img src="/art/star.png" alt=""></div><h3>Пополнить баланс CW-Gram</h3><p class="muted">Выберите количество звёзд.</p></div><div class="purchase-options">${[50,100,250,500,1000,2500,5000].map(n=>`<button class="purchase-option ${n===amount?'chosen':''}" onclick="openStarsBuy(${n})">${uiIcon('star')} <b>${formatBalance(n)}</b><span>${n===amount?uiIcon('check'):''}</span></button>`).join('')}</div><div class="support-note"><b>Заказ: ${formatBalance(amount)} звёзд</b><p>Для покупки напишите в оригинальном Telegram: @cowinbog. Пополнение производится вручную.</p></div>${purchaseLink('Написать @cowinbog')}`,'screen');
 }
 function openPremiumModal() {
-  openModal(`${modalHead('Coin Aura')}<div class="aura-hero"><div class="aura-art"><img src="/art/butterfly.png" alt=""></div><h2>Coin Aura</h2><p>Особенный стиль вашего профиля</p><span class="aura-status">${currentUser.premium?uiIcon('check')+' Активен':'Не активен'}</span></div><div class="premium-feature"><span>${uiIcon('aura')}</span><div><b>Значок Aura</b><p>Выделяется рядом с именем в профилях, контактах и чатах.</p></div></div><div class="premium-feature"><span>${uiIcon('camera')}</span><div><b>Оформление Aura</b><p>Особая цветовая подсветка профиля.</p></div></div><div class="support-note"><b>${currentUser.premium?'Управление подпиской':'Подключить Coin Aura'}</b><p>Для покупки или продления напишите в оригинальном Telegram: @cowinbog.</p></div>${purchaseLink('Написать @cowinbog')}`,'screen');
+  openModal(`${modalHead('Coin Aura')}<div class="aura-hero"><div class="aura-art"><img src="/art/butterfly.png" alt=""></div><h2>Coin Aura</h2><p>Особенный стиль вашего профиля</p><span class="aura-status">${currentUser.premium?uiIcon('check')+' Активен':'Не активен'}</span></div><div class="premium-feature"><span>${uiIcon('aura')}</span><div><b>Значок Aura</b><p>Выделяется рядом с именем в профилях, контактах и чатах.</p></div></div><div class="premium-feature"><span>${uiIcon('camera')}</span><div><b>Оформление Aura</b><p>Особая цветовая подсветка профиля.</p></div></div><div class="premium-feature"><span>${uiIcon('people')}</span><div><b>До 4 аккаунтов</b><p>Один дополнительный аккаунт на устройстве.</p></div></div><div class="support-note"><b>${currentUser.premium?'Управление подпиской':'Подключить Coin Aura'}</b><p>Для покупки или продления напишите в оригинальном Telegram: @cowinbog.</p></div>${purchaseLink('Написать @cowinbog')}`,'screen');
+}
+
+async function openIdMarket(kind='number'){
+ try{
+  const result=await api('GET','/api/market/inventory');
+  const list=result.items.filter(p=>p.status==='available'&&p.type===kind);
+  openModal(`${modalHead('CW Market')}<div class="seg"><button class="seg-b ${kind==='number'?'active':''}" onclick="openIdMarket('number')">Номера</button><button class="seg-b ${kind==='username'?'active':''}" onclick="openIdMarket('username')">Юзернеймы</button></div><div class="market-sale-list">${list.map(p=>`<div class="market-sale-row"><span class="market-id-symbol">${uiIcon('gem')}</span><span><b>${esc(marketIdLabel(p))}</b><small>${esc(p.desc)}</small></span><a class="btn2" href="https://t.me/cowinbog?text=${encodeURIComponent('Привет! Хочу купить '+marketIdLabel(p)+' за '+p.price+' ₽ в CW Market.')}" target="_blank" rel="noopener noreferrer">${p.price} ₽</a></div>`).join('')||'<p class="muted">Свободных товаров пока нет.</p>'}</div><p class="muted account-note">Оплата и выдача через @cowinbog. Проданные ID не отображаются.</p>`,'screen');
+ }catch(e){showToast(e.message);}
 }
 
 function openGiftShop(tab = 'regular', chatId = null) {

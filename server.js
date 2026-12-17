@@ -8,6 +8,7 @@ const { ratingOf, parseRating, addRating, pointsForLevel, MAX_POINTS, maxLevel }
 const { parseCwNumber } = require('./phone');
 const market = require('./market');
 const registration = require('./telegram-registration');
+const {resolveAccounts}=require('./account-switcher');
 const botConfig=registration.config();
 const webpush=require('./webpush');
 
@@ -412,7 +413,7 @@ function requireAuth(req, res, next) {
   if (!sessionValid(sess) || !db.users[sess.userId]) return res.status(401).json({ error: 'Требуется авторизация' });
   const user = db.users[sess.userId];
   if (user.banned || user.deleted) return res.status(403).json({ error: 'Аккаунт заблокирован' });
-  if(user.frozen && !['GET','HEAD'].includes(req.method) && req.path!=='/api/auth/logout')return res.status(403).json({error:'Аккаунт заморожен. Обратитесь в поддержку.'});
+  if(user.frozen && !['GET','HEAD'].includes(req.method) && !['/api/auth/logout','/api/auth/accounts'].includes(req.path))return res.status(403).json({error:'Аккаунт заморожен. Обратитесь в поддержку.'});
   sess.lastActive = Date.now();
   req.user = user;
   req.token = token;
@@ -569,6 +570,13 @@ app.delete('/api/push/subscribe',requireAuth,(req,res)=>{
 });
 app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: sanitizeSelf(req.user) });
+});
+
+// Verify every saved session and Aura entitlement on the server. No login or registration bypass.
+app.post('/api/auth/accounts',requireAuth,(req,res)=>{
+ const result=resolveAccounts(db,req.token,req.body?.tokens,sessionValid);
+ if(!result)return res.status(400).json({error:'Некорректный список аккаунтов'});
+ res.json(result);
 });
 
 const sessionId = t => crypto.createHash('sha256').update(t).digest('hex').slice(0,24);

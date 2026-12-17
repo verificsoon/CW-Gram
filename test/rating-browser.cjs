@@ -56,6 +56,15 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
     await evaluate("localStorage.setItem('cw_token',"+JSON.stringify(token)+")");
     await send('Page.reload');
     await until("typeof currentUser !== 'undefined' && currentUser && document.querySelector('#profile-hero .rating-badge')?.textContent === '0'");
+    await evaluate("switchTab('settings');document.querySelector('.account-switch-setting').click()");
+    await until("document.querySelector('#account-add') && !document.querySelector('#account-add').disabled");
+    assert.equal(await evaluate("document.querySelector('.account-count b').textContent"),'1 из 3');
+    await evaluate("document.getElementById('account-add').click()");
+    assert.equal(await evaluate("!!document.getElementById('account-login-form')"),true);
+    await evaluate("closeModal();openIdMarket()");
+    await until("document.querySelector('.market-sale-row a')");
+    assert.equal(await evaluate("document.querySelector('.market-sale-row a').href.startsWith('https://t.me/cowinbog?text=')"),true);
+    await evaluate("closeModal()");
     await evaluate("switchTab('profile')");
     assert.equal(await evaluate("document.querySelector('#profile-hero .rating-badge').textContent"),'0');
     const dmId=await evaluate('chats.find(c=>c.peer?.id==='+JSON.stringify(aliceId)+').id');

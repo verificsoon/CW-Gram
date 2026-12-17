@@ -59,6 +59,11 @@ async function api(method, path, body, token, status=200) {
     await api('POST','/api/auth/register',{...a,username:'different'},null,409);
     assert.match((await webhook(101)).text,/уже связан/);
     assert.equal(alice.user.telegramId,undefined);
+    const accountList=await api('POST','/api/auth/accounts',{tokens:[bob.token]},alice.token);
+    assert.equal(accountList.limit,3);assert.deepEqual(accountList.accounts.map(a=>a.id),[alice.user.id,bob.user.id]);
+    assert.equal(accountList.accounts[0].current,true);
+    await api('POST','/api/auth/accounts',{tokens:['bogus']},alice.token,400);
+    await api('POST','/api/auth/accounts',{tokens:[bob.token]},null,401);
     await api('PATCH','/api/profile',{username:'orbit'},alice.token,409);
     await api('PATCH','/api/profile',{username:'test'},alice.token,409);
     await api('PATCH','/api/profile/security',{currentPassword:a.password,newPhone:'+888 88-888'},alice.token,409);

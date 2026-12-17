@@ -965,3 +965,18 @@ body.light .set-row:nth-child(3n) .set-ico{color:#7854b5}body.light .set-row:nth
 .g-card.collectible-card.full-collectible .collectible-art{height:auto;min-height:0;width:100%;inset:0 0 23px}
 .g-card.collectible-card.full-collectible .gift-picture{width:80%;height:auto;max-width:none;max-height:100%}
 .g-card.collectible-card.full-collectible .reference-art{width:100%;height:100%;object-fit:cover}
+
+/* Saved accounts and reserved IDs. */
+.account-switch-setting{width:100%;text-align:left;color:var(--text);background:transparent;border:0;font:inherit;cursor:pointer}
+.account-switch-setting>.cw-ico{color:var(--muted);width:18px;height:18px}
+.account-count{display:flex;align-items:center;justify-content:space-between;margin:12px 0;color:var(--muted);font-size:13px}
+.account-count b{font-size:22px;color:var(--text)}
+.account-list{display:flex;flex-direction:column;gap:7px;margin:0 0 16px}
+.account-list-row{display:flex;align-items:center;background:var(--card);border-radius:16px;min-width:0}
+.account-select{flex:1;display:flex;align-items:center;text-align:left;gap:12px;min-width:0;padding:12px;border:0;background:transparent;color:var(--text)}
+.account-avatar{display:grid;place-items:center;flex:none;width:44px;height:44px;background:var(--cyan-bg);color:var(--cyan);font-size:20px;font-weight:700;border-radius:50%}
+.account-text{flex:1;min-width:0;display:grid;gap:4px}.account-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}.account-text small{color:var(--muted);font-size:12px}.account-text .cw-ico{width:16px;height:16px;color:var(--cyan);vertical-align:middle}
+.account-select>.cw-ico{color:var(--cyan)}.account-remove{margin-right:8px;display:grid;place-items:center;width:36px;height:36px;color:var(--muted);background:none;border:0}
+.account-note{font-size:12px;line-height:1.55;margin-top:12px;text-align:center}.account-note a{color:var(--cyan)}
+#account-add:disabled{opacity:.5;cursor:not-allowed}
+.market-sale-list{display:grid;gap:8px;margin-top:12px}.market-sale-row{display:flex;align-items:center;gap:10px;padding:12px;background:var(--card);border-radius:16px}.market-sale-row>span:nth-child(2){flex:1;min-width:0}.market-sale-row b,.market-sale-row small{display:block;overflow-wrap:anywhere}.market-sale-row small{color:var(--muted);font-size:12px;margin-top:4px}.market-sale-row a{width:auto;flex:none;text-decoration:none;padding:10px 12px}

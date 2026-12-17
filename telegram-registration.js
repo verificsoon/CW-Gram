@@ -4,7 +4,7 @@ const {parseCwNumber} = require('./phone');
 const market = require('./market');
 const TTL=10*60*1000;
 function config(env=process.env){
- const secret=env.TELEGRAM_WEBHOOK_SECRET||'', username=(env.TELEGRAM_BOT_USERNAME||'').replace(/^@/,'');
+ const secret=env.TELEGRAM_WEBHOOK_SECRET||'', username=(env.TELEGRAM_BOT_USERNAME||'cw_gram_bot').replace(/^@/,'');
  return {enabled:/^[A-Za-z0-9_-]{32,256}$/.test(secret)&&/^[A-Za-z0-9_]{5,32}$/.test(username)&&/bot$/i.test(username),secret,username};
 }
 function authorized(value,c){if(!c.enabled||typeof value!=='string')return false;const a=Buffer.from(value),b=Buffer.from(c.secret);return a.length===b.length&&crypto.timingSafeEqual(a,b);}
