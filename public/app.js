@@ -96,13 +96,13 @@ function setAuthMode(m) {
   $('form-login').classList.toggle('hidden', m !== 'login');
   $('form-reg').classList.toggle('hidden', m !== 'reg');
   $('auth-heading').textContent = m === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт';
-  $('auth-description').textContent = m === 'login' ? 'Укажите номер CW-Gram и оба пароля' : 'Номер и код выдаёт бот CW-Gram';
+  $('auth-description').textContent = m === 'login' ? 'Укажите номер CW-Gram и код из Telegram' : 'Номер и код выдаёт бот CW-Gram';
   $('tab-login').setAttribute('aria-pressed',String(m === 'login')); $('tab-reg').setAttribute('aria-pressed',String(m === 'reg'));
 }
 
 async function handleLogin() {
   try {
-    const res = await api('POST', '/api/auth/login', { phone: $('l-phone').value, password: $('l-pass').value, cloudPassword: $('l-cloud').value });
+    const legacy=$('legacy-login').open; const res = legacy ? await api('POST','/api/auth/login',{phone:$('l-phone').value,password:$('l-pass').value,cloudPassword:$('l-cloud').value}) : await api('POST','/api/auth/telegram-login',{phone:$('l-phone').value,code:$('l-code').value.trim()});
     token = res.token; localStorage.setItem('cw_token', token); rememberAccount(token); currentUser = res.user; await bootApp();
   } catch (e) { showToast(e.message); }
 }
