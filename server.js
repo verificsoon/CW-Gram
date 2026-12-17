@@ -531,6 +531,16 @@ app.post('/api/auth/register', async (req, res) => {
   res.json({ token, user: sanitizeSelf(user) });
 });
 
+app.post('/api/auth/telegram-login',async(req,res)=>{
+ const cw=parseCwNumber(req.body?.phone);const norm=cw?.norm;
+ if(!norm||!limit('tg-login-ip:'+req.ip,30,600000)||!limit('tg-login-phone:'+norm,10,600000))return res.status(429).json({error:'Проверьте номер или повторите позже'});
+ const user=registration.verifyLogin(db,norm,req.body?.code,botConfig);
+ if(!user){saveDB();return res.status(401).json({error:'Неверный или просроченный код'});}
+ const token=crypto.randomBytes(32).toString('hex');
+ db.sessions[token]={userId:user.id,device:req.headers['user-agent']?.slice(0,60)||'Web',createdAt:Date.now(),lastActive:Date.now()};
+ try{await saveDB(true);}catch{delete db.sessions[token];return res.status(503).json({error:'Попробуйте получить новый код'});}
+ res.json({token,user:sanitizeSelf(user)});
+});
 app.post('/api/auth/login', (req, res) => {
   const { phone, password, cloudPassword } = req.body;
   const norm = normPhone(phone);
