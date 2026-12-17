@@ -3,7 +3,7 @@
   "appName": "CW-Gram",
   "webDir": "public",
   "server": {
-    "url": "https://cw-gram.onrender.com",
+    "url": "https://cw-gram.bot-keep.xyz",
     "cleartext": false
   }
 }
