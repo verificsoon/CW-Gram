@@ -980,3 +980,21 @@ body.light .set-row:nth-child(3n) .set-ico{color:#7854b5}body.light .set-row:nth
 .account-note{font-size:12px;line-height:1.55;margin-top:12px;text-align:center}.account-note a{color:var(--cyan)}
 #account-add:disabled{opacity:.5;cursor:not-allowed}
 .market-sale-list{display:grid;gap:8px;margin-top:12px}.market-sale-row{display:flex;align-items:center;gap:10px;padding:12px;background:var(--card);border-radius:16px}.market-sale-row>span:nth-child(2){flex:1;min-width:0}.market-sale-row b,.market-sale-row small{display:block;overflow-wrap:anywhere}.market-sale-row small{color:var(--muted);font-size:12px;margin-top:4px}.market-sale-row a{width:auto;flex:none;text-decoration:none;padding:10px 12px}
+
+/* Optional iOS-inspired glass appearance; no external assets required. */
+body.glass-mode{--bg:#101b2c;--card:#203149;--card2:#2b405b;--cyan:#83d9ff;--cyan-bg:#294d69;--text:#f4f8ff;--muted:#a9bdd3;--div:#ffffff20;--line:#ffffff22;--rail:#14243b;--in:#263951;--out:#235878}
+body.glass-mode .app{background:radial-gradient(ellipse at 10% 0%,#395c8b80,transparent 58%),radial-gradient(ellipse at 100% 80%,#366e7970,transparent 65%),#101b2c}
+body.glass-mode :is(.nav-pill,.topbar,.comp,.m-sheet,.set-row,.search-pill,.card-blk,.p-act,.auth-panel){background:linear-gradient(145deg,#ffffff19,#ffffff08),#182c46a8;border:1px solid #ffffff26;backdrop-filter:blur(20px) saturate(145%);-webkit-backdrop-filter:blur(20px) saturate(145%);box-shadow:inset 0 1px 0 #ffffff25,0 6px 20px #0002}
+body.glass-mode :is(.nav-pill,.comp,.m-sheet,.search-pill,.card-blk){border-radius:24px}
+body.glass-mode .msg.in{background:#324a63cc}body.glass-mode .msg.out{background:#28729acc}
+body.glass-mode .btn1{background:linear-gradient(145deg,#b9edff,#63b5ef);color:#082338;box-shadow:inset 0 1px 1px #fff9}
+body.glass-mode .btn2{background:#ffffff16;border:1px solid #ffffff26;color:#f4f8ff}
+/* Snow belongs only to the owner's profile card and its customization preview. */
+body.snow-on #snow-overlay{display:none!important}
+#own-profile-cover,.banner-sample{position:relative;isolation:isolate;overflow:hidden}
+body.snow-on :is(#own-profile-cover,.banner-sample)::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;background-image:radial-gradient(circle,#fffA 1px,transparent 2px),radial-gradient(circle,#fff9 1.5px,transparent 2.5px),radial-gradient(circle,#fffC 2px,transparent 3px);background-size:69px 97px,123px 158px,191px 217px;animation:snow-fall 13s linear infinite}
+@media(prefers-reduced-motion:reduce){body.snow-on :is(#own-profile-cover,.banner-sample)::after{animation:none}}
+/* Native-like interactions: controls and decorative art only, not messages or fields. */
+.app :is(button,.nav-pill,.topbar,.profile-cover,.banner-sample,.welcome-device,.auth-brand,.set-row,.p-subtabs,.folders,.stories-strip){user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.app :is(.profile-cover,.banner-sample,.welcome-device,.auth-brand,.nav-pill) img{-webkit-user-drag:none;-webkit-touch-callout:none}
+.app :is(input,textarea,[contenteditable="true"],.msg){user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
