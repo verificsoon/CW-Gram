@@ -681,7 +681,7 @@ app.patch('/api/profile/privacy', requireAuth, (req, res) => {
 app.patch('/api/profile/settings', requireAuth, (req, res) => {
   const b=req.body||{},settings=req.user.settings||={};
   for(const key of ['notifications','autoDownload','snow'])if(typeof b[key]==='boolean')settings[key]=b[key];
-  if(['dark','light'].includes(b.theme))settings.theme=b.theme;
+  if(['dark','light','glass'].includes(b.theme))settings.theme=b.theme;
   if(['dawn','dusk','aurora','plain'].includes(b.wallpaper))settings.wallpaper=b.wallpaper;
   if([14,15,17].includes(b.fontSize))settings.fontSize=b.fontSize;
   saveDB();
