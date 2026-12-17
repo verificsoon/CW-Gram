@@ -61,11 +61,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=v1.0.0-debug.11
+          tag=v1.0.0-debug.12
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; leaving its assets untouched."
             exit 0
           fi
-          cp android/app/build/outputs/apk/debug/app-debug.apk CW-Gram-v1.0.0-debug.11.apk
-          sha256sum CW-Gram-v1.0.0-debug.11.apk > SHA256SUMS.txt
-          gh release create "$tag" CW-Gram-v1.0.0-debug.11.apk SHA256SUMS.txt --target "${{ github.sha }}" --title 'CW-Gram — Debug Preview 11' --prerelease --notes 'Тестовая Android-сборка. Профили, боты, коллекционные подарки и каналы. Локальные уведомления требуют разрешения Android; полноценный удалённый push ещё требует подключения FCM. Это тестовая, не production-сборка.'
+          cp android/app/build/outputs/apk/debug/app-debug.apk CW-Gram-v1.0.0-debug.12.apk
+          sha256sum CW-Gram-v1.0.0-debug.12.apk > SHA256SUMS.txt
+          gh release create "$tag" CW-Gram-v1.0.0-debug.12.apk SHA256SUMS.txt --target "${{ github.sha }}" --title 'CW-Gram — Debug Preview 12' --prerelease --notes 'Тестовая Android-сборка. Профили, боты, коллекционные подарки и каналы. Локальные уведомления требуют разрешения Android; полноценный удалённый push ещё требует подключения FCM. Это тестовая, не production-сборка.'
