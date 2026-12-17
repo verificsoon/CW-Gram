@@ -924,3 +924,12 @@ body.light .set-row:nth-child(3n) .set-ico{color:#7854b5}body.light .set-row:nth
 .disabled-track{opacity:.5}.call-btns{flex-wrap:wrap;justify-content:center}.call-btns .btn1{width:auto}
 .human-check{padding:10px 0;color:var(--text);font-size:13px}.human-input{display:flex;gap:8px;margin:6px 0 12px}.human-input .tf{flex:1;min-width:0}.human-input .btn2{width:auto;white-space:nowrap;font-size:12px}
 @media(prefers-reduced-motion:reduce){.animated-status,.profile-orbit .orbit-collectible{animation:none}}
+
+/* Reference artwork fills the tile; no small picture inside a second frame. */
+.full-collectible:has(.reference-art){padding:0;display:block;aspect-ratio:1.04}
+.full-collectible:has(.reference-art) .collectible-art{position:absolute;inset:0}
+.full-collectible .reference-art{width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;filter:none;border-radius:inherit}
+.full-collectible:has(.reference-art) .collectible-name{position:absolute;bottom:0;left:0;right:0;background:#08121db8;padding:5px 3px;color:white}
+.shop-card .reference-art{border-radius:8px;filter:none}
+.orbit-collectible .reference-art{border-radius:35%!important;object-fit:cover}
+.preview-note{font-size:12px;margin:6px 0 12px}

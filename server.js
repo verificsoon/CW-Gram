@@ -71,25 +71,10 @@ const NFT_GIFTS = [
   {"slug": "snoopdogg", "name": "Snoop Dogg", "sampleId": 1, "emoji": "🐶", "stars": 260, "bg": ["#689d78", "#2b4c42"]}
 ];
 
-const NEW_COLLECTION = [
- ['cowin','Cowin • Genesis',5000,'#123b35','#071716',100],
- ['dragoncore','Dragon Core',650,'#34509d','#181c40',1200],
- ['emeraldcap','Emerald Bloom',380,'#20835e','#0f3934',2200],
- ['rubylantern','Ruby Lantern',420,'#a13e4e','#362137',2000],
- ['astrofox','Astro Fox',540,'#7549aa','#241e48',1500],
- ['sapphirewing','Sapphire Wing',450,'#397ba8','#17314e',1800],
- ['compass','Golden Compass',290,'#a57d39','#40311e',3000],
- ['jellylight','Jelly Light',320,'#429baf','#19465f',2400],
- ['heartmist','Heart Mist',240,'#bb668e','#5b304e',3500],
- ['chromeowl','Chrome Owl',560,'#64798c','#252b39',1500],
- ['ambercat','Amber Cat',280,'#b57236','#54331a',3000],
- ['nebula','Nebula',440,'#7257b3','#30254d',1800],
- ['seaturtle','Jade Voyager',350,'#388d79','#163c3b',2200],
- ['moonrelic','Moon Relic',390,'#ad9352','#55472f',2200],
- ['lotus','Rose Lotus',260,'#b66f79','#593447',3200],
- ['icephoenix','Ice Phoenix',720,'#6589a0','#273e57',1000]
-].map(([slug,name,stars,a,b,limit])=>({slug,name,stars,bg:[a,b],limit,supply:String(limit),sampleId:1,emoji:'✨'}));
-NFT_GIFTS.unshift(...NEW_COLLECTION);
+const {expandCatalog}=require('./gift-catalog');
+const expanded=expandCatalog(NFT_GIFTS,REGULAR_GIFTS);
+NFT_GIFTS.splice(0,NFT_GIFTS.length,{slug:'cowin',name:'Cowin • Genesis',stars:5000,bg:['#123b35','#071716'],limit:100,supply:'100',sampleId:1,emoji:'✨'},...expanded.nft);
+REGULAR_GIFTS.splice(0,REGULAR_GIFTS.length,...expanded.regular);
 for(const gift of NFT_GIFTS){delete gift.floor;gift.limit ||= Number(String(gift.supply||'15000').replace(/\D/g,''))||15000;}
 const NFT_MODELS = ['Spectrum', 'Obsidian', 'Crimson', 'Golden', 'Cyber', 'Emerald', 'Royal'];
 const NFT_PATTERNS = ['Orbit', 'Lattice', 'Diamond', 'Crown', 'Lightning'];
@@ -481,9 +466,13 @@ function sanitizePublicUser(u, viewerId) {
 app.post('/api/auth/register', (req, res) => {
   if(!limit('register:'+req.ip,15,3600000))return res.status(429).json({error:'Слишком много попыток регистрации'});
   const challenge=challenges.get(req.body.challengeId);challenges.delete(req.body.challengeId);
-  if(!challenge||challenge.until<Date.now()||challenge.ip!==req.ip||Number(req.body.challengeAnswer)!==challenge.answer)return res.status(400).json({error:'Решите проверочный пример заново'});
+  if(!challenge||challenge.until<Date.now()||Number(req.body.challengeAnswer)!==challenge.answer)return res.status(400).json({error:'Решите проверочный пример заново'});
   const { phone, firstName, lastName = '', username = '', bio = '', avatar = null, password, cloudPassword } = req.body;
-  if([phone,firstName,lastName,username,bio,password,cloudPassword].some(v=>typeof v!=='string')||firstName.length>80||lastName.length>80||bio.length>500||password.length<12||cloudPassword.length<12||password===cloudPassword||password.length>256||cloudPassword.length>256)return res.status(400).json({error:'Два разных пароля длиной 12–256 символов и корректные данные обязательны'});
+  if([phone,firstName,lastName,username,bio,password,cloudPassword].some(v=>typeof v!=='string'))return res.status(400).json({error:'Заполните все обязательные поля'});
+  if(!firstName.trim()||firstName.length>80||lastName.length>80||bio.length>500)return res.status(400).json({error:'Проверьте имя и описание профиля'});
+  if(password.length<8||password.length>256)return res.status(400).json({error:'Основной пароль: от 8 до 256 символов'});
+  if(cloudPassword.length<8||cloudPassword.length>256)return res.status(400).json({error:'Облачный пароль: от 8 до 256 символов'});
+  if(password===cloudPassword)return res.status(400).json({error:'Облачный пароль должен отличаться от основного'});
   if(!validAvatar(avatar))return res.status(400).json({error:'Некорректное фото'});
   const cw = parseCwNumber(phone);
   if (!cw) return res.status(400).json({ error: 'Выберите номер CW-Gram: +888 12-345' });
@@ -1101,7 +1090,7 @@ app.post('/api/gifts/buy', requireAuth, (req, res) => {
 
   const gift = {
     uid: uid(), ownerId: req.user.id, isNft: kind === 'nft', slug: tpl.slug || null, regularId: tpl.id || null,
-    name: tpl.name, num: serial,
+    name: tpl.name, art:tpl.art||null, preview:!!tpl.preview, num: serial,
     sampleId: tpl.sampleId || null, emoji: tpl.emoji,
     model: kind === 'nft' ? NFT_MODELS[Math.floor(Math.random() * NFT_MODELS.length)] : null,
     pattern: kind === 'nft' ? NFT_PATTERNS[Math.floor(Math.random() * NFT_PATTERNS.length)] : null,
@@ -1177,7 +1166,7 @@ app.post('/api/gifts/:uid/buy-market', requireAuth, (req, res) => {
   const seller = db.users[g.ownerId];if(!seller||seller.frozen||seller.banned||seller.deleted)return res.status(409).json({error:'Продавец недоступен'});
   if(req.body.expectedCurrency && req.body.expectedCurrency!==(g.saleCurrency||'stars'))return res.status(409).json({error:'Валюта лота изменилась'});
   if(g.saleCurrency==='kcoin'){
-    if((req.user.kcoin||0)<g.salePrice)return res.status(400).json({error:'Недостаточно K-Coin'});
+    if((req.user.kcoin||0)<g.salePrice)return res.status(400).json({error:'Недостаточно C-Coins'});
     if((seller.kcoin||0)+g.salePrice>MAX_POINTS)return res.status(400).json({error:'Предел баланса продавца'});
     coinLog(req.user,-g.salePrice,'Покупка: '+g.name);coinLog(seller,g.salePrice,'Продажа: '+g.name);
     g.ownerId=req.user.id;g.forSale=false;g.pinned=false;saveDB();pushToUser(seller.id,'user:update',sanitizeSelf(seller));return res.json({gift:g,kcoin:req.user.kcoin});
@@ -1273,7 +1262,7 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
     (target.starHistory ||= []).unshift({ title: action === 'starsRefund' ? 'Возврат звёзд' : 'Начисление системой', amount: `${delta>0?'+':''}${delta} ★`, delta, at: Date.now() });
     auditDetails = `Звёзды: ${delta>0?'+':''}${delta} (${target.firstName})`;
   } else if(action==='kcoin'){
-    const amt=Number(amount);if(!Number.isFinite(amt)||amt<=0||amt>MAX_POINTS||(target.kcoin||0)+amt>MAX_POINTS||Math.abs(amt*1e6-Math.round(amt*1e6))>1e-6)return res.status(400).json({error:'Некорректное количество K-Coin'});coinLog(target,amt,'Начисление администрацией');
+    const amt=Number(amount);if(!Number.isFinite(amt)||amt<=0||amt>MAX_POINTS||(target.kcoin||0)+amt>MAX_POINTS||Math.abs(amt*1e6-Math.round(amt*1e6))>1e-6)return res.status(400).json({error:'Некорректное количество C-Coins'});coinLog(target,amt,'Начисление администрацией');
   } else if(['scam','freeze','deleteAccount','founder'].includes(action)){
     if(target.role==='admin'||target.deleted)return res.status(400).json({error:'Действие недоступно'});
     if(action==='scam')target.scam=!target.scam;
@@ -1294,7 +1283,7 @@ app.post('/api/admin/grant', requireAuth, requireAdmin, (req, res) => {
     const serial=giftKind==='nft'?mintNumber(tpl,giftNum):null;if(giftKind==='nft'&&serial===null)return res.status(409).json({error:'Номер занят или выходит за тираж'});
     const g = {
       uid: uid(), ownerId: target.id, isNft: giftKind === 'nft', slug: tpl.slug || null, regularId: tpl.id || null,
-      name: tpl.name, num: serial, sampleId: tpl.sampleId || null,
+      name: tpl.name, art:tpl.art||null, preview:!!tpl.preview, num: serial, sampleId: tpl.sampleId || null,
       emoji: tpl.emoji, model: 'Spectrum', pattern: 'Crown', bg: tpl.bg, rarity: '0.1%',
       pinned: false, forSale: false, salePrice: tpl.stars, createdAt: Date.now()
     };

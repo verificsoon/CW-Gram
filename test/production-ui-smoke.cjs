@@ -39,7 +39,9 @@ async function api(method, path, body, token, status=200) {
     for(const file of ['/styles.css','/app.js']) assert.equal((await fetch(base+file)).status,200);
     await api('GET','/api/chats',null,null,401);
     const creds = n => ({phone:'+888 12-34'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
-    const a=creds(1), b=creds(2);
+    const a=creds(1), b={...creds(2),password:'CWtest88',cloudPassword:'Cloud889'};
+    const short=await api('POST','/api/auth/register',{...a,password:'123'},null,400);assert.match(short.error,/Основной пароль/);
+    const same=await api('POST','/api/auth/register',{...a,cloudPassword:a.password},null,400);assert.match(same.error,/отличаться/);
     const alice=await api('POST','/api/auth/register',a);
     const bob=await api('POST','/api/auth/register',b);
     await api('POST','/api/auth/register',{...a,username:'different',phone:'+88812341'},null,409);
@@ -140,7 +142,7 @@ async function api(method, path, body, token, status=200) {
     assert.equal(sent.text,'Enjoy your gift!');
     assert.equal(sent.giftSnapshot.ownerId,bob.user.id);
     const cat=await api('GET','/api/catalog',null,bob.token);
-    assert.ok(cat.nft.length>=35);
+    assert.equal(cat.nft.length,126);assert.equal(cat.regular.length,26);assert.ok(cat.nft.some(g=>g.slug==='durovscap'));assert.ok(cat.nft.some(g=>g.slug==='newhoarsehorse'));assert.ok(!cat.nft.some(g=>g.slug==='astrofox'));
     await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'gift',giftKind:'nft',giftKey:'lolpop',giftNum:12},owner.token);
     const collectible=(await api('GET','/api/users/'+alice.user.id,null,alice.token)).user.gifts.find(g=>g.slug==='lolpop');
     await api('POST','/api/gifts/'+collectible.uid+'/pin',{},alice.token);
