@@ -86,6 +86,8 @@ function uploadAvatarFile(inp, prevId, phId, cb) {
 }
 
 // ==================== АВТОРИЗАЦИЯ И WEBSOCKET ====================
+function chooseCwDevice(mode){document.documentElement.dataset.cwDevice=mode;document.getElementById('welcome-device').classList.add('hidden');document.getElementById('auth-forms').classList.remove('hidden');setAuthMode('reg');}
+function resetCwDevice(){delete document.documentElement.dataset.cwDevice;document.getElementById('welcome-device').classList.remove('hidden');document.getElementById('auth-forms').classList.add('hidden');}
 function setAuthMode(m) {
   if(m==='reg')loadRegistrationConfig();
   $('tab-login').classList.toggle('active', m === 'login');
@@ -122,7 +124,7 @@ async function handleRegister() {
   try {
     const res = await api('POST', '/api/auth/register', {
       phone: cwNumberValue('r-phone'), firstName: $('r-first').value, lastName: $('r-last').value,
-      username: $('r-user').value, bio: $('r-bio').value, avatar: null,
+      username: $('r-user').value, bio: $('r-bio').value, avatar: regAva,
       password: $('r-pass').value, cloudPassword: $('r-cloud').value,code:$('r-code').value.trim()
     });
     token = res.token; localStorage.setItem('cw_token', token); rememberAccount(token); currentUser = res.user; regAva = null; await bootApp();const support=chats.find(c=>c.botId==='cw-support');if(support)openChat(support.id);
