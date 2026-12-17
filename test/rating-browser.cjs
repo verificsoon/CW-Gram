@@ -50,9 +50,12 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
     await send('Page.enable');
     await send('Page.navigate',{url:base});
     await until("location.origin === "+JSON.stringify(base)+" && document.readyState === 'complete'");
+    await evaluate("setAuthMode('reg')");
+    await until("!document.getElementById('btn-reg').disabled && document.querySelector('#registration-bot').href === 'https://t.me/cw_test_bot'");
+    assert.equal(await evaluate("document.getElementById('r-code').maxLength"),6);
     await evaluate("localStorage.setItem('cw_token',"+JSON.stringify(token)+")");
     await send('Page.reload');
-    await until("typeof currentUser !== 'undefined' && currentUser && document.querySelector('#brand-rating .rating-badge')?.textContent === '0'");
+    await until("typeof currentUser !== 'undefined' && currentUser && document.querySelector('#profile-hero .rating-badge')?.textContent === '0'");
     await evaluate("switchTab('profile')");
     assert.equal(await evaluate("document.querySelector('#profile-hero .rating-badge').textContent"),'0');
     const dmId=await evaluate('chats.find(c=>c.peer?.id==='+JSON.stringify(aliceId)+').id');
@@ -85,7 +88,7 @@ async function checkRatingBrowser(base, token, aliceId, ownerToken) {
     assert.equal(await evaluate("document.querySelector('.purchase-link').href"),'https://t.me/cowinbog');
     await evaluate("localStorage.setItem('cw_token',"+JSON.stringify(ownerToken)+")");
     await send('Page.reload');
-    await until("typeof currentUser !== 'undefined' && currentUser?.isAdmin && document.querySelector('#brand-rating .rating-badge')");
+    await until("typeof currentUser !== 'undefined' && currentUser?.isAdmin && document.querySelector('#profile-hero .rating-badge')");
     await evaluate("openAdminPanel()");
     await until("document.getElementById('adm-rating-level')");
     await evaluate("document.getElementById('au').value="+JSON.stringify(aliceId)+";syncAdminRating()");
