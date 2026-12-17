@@ -88,6 +88,7 @@ function uploadAvatarFile(inp, prevId, phId, cb) {
 // ==================== АВТОРИЗАЦИЯ И WEBSOCKET ====================
 function chooseCwDevice(mode){document.documentElement.dataset.cwDevice=mode;document.getElementById('welcome-device').classList.add('hidden');document.getElementById('auth-forms').classList.remove('hidden');setAuthMode('reg');}
 function resetCwDevice(){delete document.documentElement.dataset.cwDevice;document.getElementById('welcome-device').classList.remove('hidden');document.getElementById('auth-forms').classList.add('hidden');}
+function advanceCwRegistration(){if(!registrationEnabled)return showToast('Бот пока недоступен');if(!/^\d{5}$/.test($('r-phone').value.replace(/\D/g,''))||!/^\d{6}$/.test($('r-code').value.trim()))return showToast('Введите номер и шестизначный код из Telegram');$('reg-profile-fields').classList.remove('hidden');$('btn-reg').classList.remove('hidden');$('reg-next').classList.add('hidden');$('r-first').focus();}
 function setAuthMode(m) {
   if(m==='reg')loadRegistrationConfig();
   $('tab-login').classList.toggle('active', m === 'login');
