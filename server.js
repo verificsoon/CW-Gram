@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const { ratingOf, parseRating, addRating, pointsForLevel, MAX_POINTS, maxLevel } = require('./rating');
 const { parseCwNumber } = require('./phone');
 const market = require('./market');
+const registration = require('./telegram-registration');
+const botConfig=registration.config();
 const webpush=require('./webpush');
 
 const PORT = process.env.PORT || 3000;
@@ -281,13 +283,19 @@ app.get('/uploads/:name',async(req,res)=>{
   }catch{res.sendStatus(503);}
 });
 app.use('/api',(_req,res,next)=>{res.set('Cache-Control','no-store');next();});
-const attempts=new Map(), challenges=new Map();
+const attempts=new Map();
 function limit(key,max,ms){const now=Date.now();let v=attempts.get(key);if(!v||v.until<now){v={count:0,until:now+ms};attempts.set(key,v);}return ++v.count<=max;}
-const sweep=setInterval(()=>{const now=Date.now();for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);for(const [k,v] of challenges)if(v.until<now)challenges.delete(k);},60000);sweep.unref();
+const sweep=setInterval(()=>{const now=Date.now();for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);},60000);sweep.unref();
 app.set('trust proxy',1);
-app.get('/api/auth/challenge',(req,res)=>{
- if(!limit('challenge:'+req.ip,30,600000))return res.status(429).json({error:'Попробуйте позже'});
- const x=crypto.randomInt(2,20),y=crypto.randomInt(2,20),id=uid();challenges.set(id,{answer:x+y,until:Date.now()+300000,ip:req.ip});res.json({id,question:x+' + '+y+' = ?'});
+app.get('/api/auth/registration',(_req,res)=>res.json({enabled:botConfig.enabled,botUsername:botConfig.enabled?botConfig.username:null}));
+app.post('/api/telegram/webhook',async(req,res)=>{
+ if(!registration.authorized(req.get('x-telegram-bot-api-secret-token'),botConfig))return res.status(403).json({error:'Forbidden'});
+ if(!db)return res.sendStatus(503);
+ const message=req.body?.message;
+ const reply=registration.issue(db,message,botConfig);
+ if(!reply)return res.json({ok:true});
+ try{await saveDB(true);}catch{return res.sendStatus(503);}
+ res.json({method:'sendMessage',chat_id:message.chat.id,text:reply});
 });
 function sessionValid(s){return s&&Date.now()-(s.lastActive||s.createdAt||0)<30*86400000;}
 function dmAllowed(a,b){return a&&b&&!a.banned&&!b.banned&&!a.deleted&&!b.deleted&&!a.blocked?.includes(b.id)&&!b.blocked?.includes(a.id)&&canSeePrivacy(b,a.id,'messages');}
@@ -463,10 +471,9 @@ function sanitizePublicUser(u, viewerId) {
 }
 
 // ==================== АВТОРИЗАЦИЯ И СЕССИИ ====================
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   if(!limit('register:'+req.ip,15,3600000))return res.status(429).json({error:'Слишком много попыток регистрации'});
-  const challenge=challenges.get(req.body.challengeId);challenges.delete(req.body.challengeId);
-  if(!challenge||challenge.until<Date.now()||Number(req.body.challengeAnswer)!==challenge.answer)return res.status(400).json({error:'Решите проверочный пример заново'});
+  if(!botConfig.enabled)return res.status(503).json({error:'Регистрация временно закрыта: бот ещё не подключён'});
   const { phone, firstName, lastName = '', username = '', bio = '', avatar = null, password, cloudPassword } = req.body;
   if([phone,firstName,lastName,username,bio,password,cloudPassword].some(v=>typeof v!=='string'))return res.status(400).json({error:'Заполните все обязательные поля'});
   if(!firstName.trim()||firstName.length>80||lastName.length>80||bio.length>500)return res.status(400).json({error:'Проверьте имя и описание профиля'});
@@ -484,6 +491,8 @@ app.post('/api/auth/register', (req, res) => {
   if(phoneError)return res.status(409).json({error:phoneError});
   const usernameError = market.usernameError(db.users,username);
   if(usernameError)return res.status(409).json({error:usernameError});
+  const verified=registration.verify(db,norm,req.body.code,botConfig);
+  if(verified.error){saveDB();return res.status(verified.status).json({error:verified.error});}
   const cleanUser = market.usernameKey(username) ? '@'+String(username).trim().replace(/^@/,'') : '';
 
   const p = hashSecret(password);
@@ -501,7 +510,9 @@ app.post('/api/auth/register', (req, res) => {
   user.kcoin=0;user.coinHistory=[];user.coinPublic=false;
   db.founderCount ||= 0;
   if(db.founderCount<100)user.founder=++db.founderCount;
+  user.telegramId=verified.id;
   db.users[id] = user;
+  registration.claim(db,verified.id,id);
   ensureBotChat(user.id,'cowin-verif');
   const help=ensureBotChat(user.id,'cw-support');
   botMessage(help,'Добро пожаловать в CW-Gram! Напишите сюда, если нужна помощь. Сообщения получает администрация. Никогда не сообщайте пароли.');
@@ -515,7 +526,7 @@ app.post('/api/auth/register', (req, res) => {
 
   const token = crypto.randomBytes(32).toString('hex');
   db.sessions[token] = { userId: id, device: req.headers['user-agent']?.slice(0, 60) || 'Web', createdAt: Date.now(), lastActive: Date.now() };
-  saveDB();
+  try{await saveDB(true);}catch{return res.status(503).json({error:"Сохранение не подтверждено. Попробуйте войти, прежде чем регистрироваться снова."});}
   res.json({ token, user: sanitizeSelf(user) });
 });
 
@@ -636,6 +647,7 @@ app.patch('/api/profile/security', requireAuth, (req, res) => {
   if (newPhone !== undefined) {
     nextPhone = parseCwNumber(newPhone);
     if (!nextPhone) return res.status(400).json({ error: 'Номер должен иметь формат +888 12-345' });
+    if(registration.pending(db,nextPhone.norm))return res.status(409).json({error:"Номер ожидает регистрации"});
     const error=market.phoneError(db.users,nextPhone,u);
     if(error)return res.status(409).json({error});
   }
@@ -1232,6 +1244,7 @@ app.post('/api/admin/market/grant',requireAuth,requireAdmin,async(req,res)=>{
   if(paid!==true)return res.status(400).json({error:'Подтвердите получение оплаты'});
   const target=Object.hasOwn(db.users,targetUserId)?db.users[targetUserId]:null;
   if(!target||target.banned||target.frozen||target.deleted)return res.status(404).json({error:'Активный пользователь не найден'});
+  if(typeof productId==="string"&&/^number:\d{5}$/.test(productId)&&registration.pending(db,"+888"+productId.slice(7)))return res.status(409).json({error:"Номер ожидает регистрации"});
   const result=market.grant(db.users,target,productId,customPrice);
   if(result.error)return res.status(409).json(result);
   db.adminAudit.unshift({id:uid(),adminId:req.user.id,action:'marketSale',targetUserId:target.id,details:'CW Market: '+productId+' · '+result.purchase.price+' ₽ · '+target.firstName,createdAt:Date.now()});

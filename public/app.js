@@ -87,13 +87,13 @@ function uploadAvatarFile(inp, prevId, phId, cb) {
 
 // ==================== АВТОРИЗАЦИЯ И WEBSOCKET ====================
 function setAuthMode(m) {
-  if(m==='reg')refreshChallenge();
+  if(m==='reg')loadRegistrationConfig();
   $('tab-login').classList.toggle('active', m === 'login');
   $('tab-reg').classList.toggle('active', m === 'reg');
   $('form-login').classList.toggle('hidden', m !== 'login');
   $('form-reg').classList.toggle('hidden', m !== 'reg');
   $('auth-heading').textContent = m === 'login' ? 'Вход в аккаунт' : 'Создать аккаунт';
-  $('auth-description').textContent = m === 'login' ? 'Укажите номер CW-Gram и оба пароля' : 'Заполните данные для регистрации';
+  $('auth-description').textContent = m === 'login' ? 'Укажите номер CW-Gram и оба пароля' : 'Номер и код выдаёт бот CW-Gram';
   $('tab-login').setAttribute('aria-pressed',String(m === 'login')); $('tab-reg').setAttribute('aria-pressed',String(m === 'reg'));
 }
 
@@ -104,24 +104,29 @@ async function handleLogin() {
   } catch (e) { showToast(e.message); }
 }
 
-let challengeId=null;
-async function refreshChallenge(){try{const c=await api('GET','/api/auth/challenge');challengeId=c.id;$('human-question').textContent=c.question;$('human-answer').value='';}catch(e){showToast(e.message);}}
+let registrationEnabled=false;
+async function loadRegistrationConfig(){
+ registrationEnabled=false; $('btn-reg').disabled=true; $('registration-bot').classList.add('hidden');
+ try{const c=await api('GET','/api/auth/registration');registrationEnabled=!!c.enabled&&/^[A-Za-z0-9_]{5,32}$/.test(c.botUsername||'');if(registrationEnabled){$('registration-bot').href='https://t.me/'+c.botUsername;$('registration-bot').classList.remove('hidden');$('registration-status').textContent='Нажмите Start и скопируйте номер и код.';}else {$('registration-status').textContent='Регистрация пока закрыта.';}}
+ catch(e){$('registration-status').textContent='Не удалось подключиться. Откройте регистрацию заново.';}
+ $('btn-reg').disabled=!registrationEnabled;
+}
 async function handleRegister() {
   const button=$('btn-reg');if(button.disabled)return;
   const password=$('r-pass').value,cloud=$('r-cloud').value;
   if(password.length<8||password.length>256){$('r-pass').focus();return showToast('Основной пароль: от 8 до 256 символов');}
   if(cloud.length<8||cloud.length>256){$('r-cloud').focus();return showToast('Облачный пароль: от 8 до 256 символов');}
   if(password===cloud){$('r-cloud').focus();return showToast('Облачный пароль должен отличаться от основного');}
-  if(!challengeId||!$('human-answer').value.trim())return showToast('Введите ответ на проверочный пример');
+  if(!/^\d{6}$/.test($('r-code').value.trim()))return showToast('Введите шестизначный код из Telegram');
   button.disabled=true;
   try {
     const res = await api('POST', '/api/auth/register', {
       phone: cwNumberValue('r-phone'), firstName: $('r-first').value, lastName: $('r-last').value,
-      username: $('r-user').value, bio: $('r-bio').value, avatar: regAva,
-      password: $('r-pass').value, cloudPassword: $('r-cloud').value,challengeId,challengeAnswer:$('human-answer').value
+      username: $('r-user').value, bio: $('r-bio').value, avatar: null,
+      password: $('r-pass').value, cloudPassword: $('r-cloud').value,code:$('r-code').value.trim()
     });
     token = res.token; localStorage.setItem('cw_token', token); currentUser = res.user; regAva = null; await bootApp();const support=chats.find(c=>c.botId==='cw-support');if(support)openChat(support.id);
-  } catch (e) { showToast(e.message);refreshChallenge(); } finally {button.disabled=false;}
+  } catch (e) { showToast(e.message); } finally {button.disabled=!registrationEnabled;}
 }
 
 function logout(silent = false) {
@@ -249,7 +254,7 @@ function renderAll() {
   $('nav-ava').innerHTML = currentUser.avatar ? `<img src="${esc(currentUser.avatar)}">` : esc((currentUser.firstName[0] || 'C').toUpperCase());
   const tot = chats.filter(c => !c.archived).reduce((s, c) => s + (c.unread || 0), 0);
   $('nav-unread-badge').textContent = tot; $('nav-unread-badge').classList.toggle('hidden', tot === 0);
-  $('brand-rating').innerHTML = ratingBadge(currentUser); renderStories(); renderChats(); renderContacts(); renderSettings(); renderProfile();
+  renderStories(); renderChats(); renderContacts(); renderSettings(); renderProfile();
 }
 
 function switchTab(t) {
@@ -841,12 +846,10 @@ function viewMyGift(uid) {
   const g = myGifts.find(x => x.uid === uid); if (!g) return;
   const tpl = !g.isNft && !g.forSale && catalog.regular.find(x=>x.id===g.regularId);
   openModal(`
-    <div style="border-radius:16px;padding:18px;background:linear-gradient(155deg,${g.bg[0]},${g.bg[1]});text-align:center;margin-bottom:14px;">
-      <div style="display:flex;justify-content:center;margin-bottom:8px;">${giftImgHtml(g,86)}</div>
-      <div style="font-size:19px;font-weight:700;color:#fff;">${esc(g.name)} ${g.isNft?'#'+g.num:''}</div>
-      ${g.isNft?`<div style="font-size:12px;color:rgba(255,255,255,0.8);margin-top:4px;">Модель: ${esc(g.model)} • Узор: ${esc(g.pattern)} • ${esc(g.rarity)}</div>`:''}
-    </div>
-    ${giftPreview(g).remote?'<p class="muted preview-note">Иллюстрация серии из публичного каталога. Номер и предмет принадлежат только CW-Gram.</p>':''}
+    <div class="release-gift-art" style="${giftSurface(g)}">${giftImgHtml(g,240)}</div>
+    <h3 class="release-gift-title">${esc(g.name)} ${g.isNft?'#'+g.num:''}</h3>
+    ${g.isNft?`<p class="muted release-gift-meta">${esc(g.model)} · ${esc(g.pattern)} · ${esc(g.rarity)}</p>`:''}
+    ${giftPreview(g).remote?'<p class="muted preview-note">Иллюстрация серии · предмет CW-Gram</p>':''}
     ${g.isNft?`<button class="btn1" style="margin-bottom:8px;" onclick="pinMyGift('${uid}')">${g.pinned?'Открепить от профиля':'Закрепить вокруг аватарки'}</button>`:''}
     <button class="btn2" style="margin-bottom:8px;" onclick="saleMyGiftPrompt('${uid}',${g.forSale})">${g.forSale?'Снять с продажи':'Выставить на маркет'}</button>
     <button class="btn2" onclick="sendMyGiftPrompt('${uid}')">${uiIcon('gift')} Подарить в чат</button>${tpl?`<button class="btn2 shop-back" onclick="confirmGiftConvert('${uid}',${Math.floor(tpl.stars*.8)})">${uiIcon('star')} Обменять на ${Math.floor(tpl.stars*.8)} звёзд</button>`: ''}`);
@@ -983,7 +986,7 @@ function profileAvatar(u,gifts){const pinned=[...new Map(gifts.filter(g=>g.pinne
 }
 function openOrbitGift(uid){if(myGifts.some(g=>g.uid===uid))return viewMyGift(uid);const g=peerSnapshot?.user.gifts.find(g=>g.uid===uid);if(g)openCollectibleDetails(g);}
 function giftCard(g,own,count=1){return `<button class="g-card collectible-card ${g.isNft?'full-collectible':''}" style="${giftSurface(g)}" title="${esc(g.name)}" aria-label="${esc(g.name)} ${g.isNft?'#'+g.num:''}" onclick="${count>1?'openGiftGroup':own?'viewMyGift':'openOrbitGift'}('${count>1?(g.slug||g.regularId||g.uid):g.uid}'${count>1?','+own:''})"><div class="gift-glimmer"></div><span class="collection-pattern">${Array.from({length:9},()=>uiIcon(g.slug==='cowin'?'aura':'gem')).join('')}</span>${g.pinned?`<span class="collectible-pin">${uiIcon('pin')}</span>`:''}${count>1?`<span class="collectible-number">×${count}</span>`:g.isNft?`<span class="collectible-number">#${esc(g.num)}</span>`:''}<div class="collectible-art">${giftImgHtml(g,150)}</div><span class="collectible-name">${esc(g.name)}</span>${g.forSale?`<small>${lotPrice(g)}</small>`:''}</button>`;}
-function openCollectibleDetails(g){openModal(`<div class="gift-preview collectible-detail" style="${giftSurface(g)}">${giftImgHtml(g,145)}<h3>${esc(g.name)} ${g.isNft?'#'+esc(g.num):''}</h3></div>${g.isNft?`<div class="card-blk"><div class="info-item">Модель: ${esc(g.model)}</div><div class="info-item">Узор: ${esc(g.pattern)}</div></div>`:''}${giftPreview(g).remote?'<p class="muted preview-note">Превью серии Fragment. Предмет и номер существуют только в CW-Gram.</p>':''}<button class="btn2" onclick="closeModal()">Закрыть</button>`);}
+function openCollectibleDetails(g){openModal(`<div class="release-gift-art" style="${giftSurface(g)}">${giftImgHtml(g,240)}</div><h3 class="release-gift-title">${esc(g.name)} ${g.isNft?'#'+esc(g.num):''}</h3>${g.isNft?`<div class="card-blk"><div class="info-item">Модель: ${esc(g.model)}</div><div class="info-item">Узор: ${esc(g.pattern)}</div></div>`:''}${giftPreview(g).remote?'<p class="muted preview-note">Иллюстрация серии · предмет CW-Gram</p>':''}<button class="btn2" onclick="closeModal()">Закрыть</button>`);}
 function openGiftMessage(mid){const m=chats.find(c=>c.id===activeChatId)?.messages.find(m=>m.id===mid);if(m?.giftSnapshot)openCollectibleDetails(m.giftSnapshot);}
 function profileDetails(u){
  const purchases=u.marketPurchases||[];

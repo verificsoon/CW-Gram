@@ -8,7 +8,7 @@ const dbUrl = process.env.DATABASE_URL;
 assert.ok(dbUrl && new URL(dbUrl).hostname === '127.0.0.1' && new URL(dbUrl).pathname === '/cwgram_test', 'Run only against the isolated local CI database');
 const port = '3001';
 const base = 'http://127.0.0.1:' + port;
-const env = { ...process.env, PORT: port, OWNER_PASS: randomBytes(24).toString('hex'), OWNER_CLOUD_PASS: randomBytes(24).toString('hex') };
+const env = { ...process.env, PORT: port, TELEGRAM_WEBHOOK_SECRET: randomBytes(32).toString('hex'), TELEGRAM_BOT_USERNAME: 'cw_test_bot', OWNER_PASS: randomBytes(24).toString('hex'), OWNER_CLOUD_PASS: randomBytes(24).toString('hex') };
 const pool = new Pool({ connectionString: dbUrl });
 let child, socket;
 async function start() {
@@ -26,7 +26,6 @@ async function stop() {
   }
 }
 async function api(method, path, body, token, status=200) {
-  if(path==='/api/auth/register'&&!body.challengeId){const c=await api('GET','/api/auth/challenge');const parts=c.question.match(/\d+/g).map(Number);body={...body,challengeId:c.id,challengeAnswer:parts[0]+parts[1]};}
   const response = await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
   assert.equal(response.status,status,method+' '+path);
   return response.json();
@@ -38,17 +37,28 @@ async function api(method, path, body, token, status=200) {
     assert.match(await (await fetch(base+'/')).text(), /application-version.*1\.0\.0-market\.1/);
     for(const file of ['/styles.css','/app.js']) assert.equal((await fetch(base+file)).status,200);
     await api('GET','/api/chats',null,null,401);
-    const creds = n => ({phone:'+888 12-34'+n,firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')});
-    const a=creds(1), b={...creds(2),password:'CWtest88',cloudPassword:'Cloud889'};
+    assert.equal((await api('GET','/api/auth/registration')).enabled,true);
+    const webhook=async(id,secret=env.TELEGRAM_WEBHOOK_SECRET)=>{
+      const r=await fetch(base+'/api/telegram/webhook',{method:'POST',headers:{'Content-Type':'application/json','x-telegram-bot-api-secret-token':secret},body:JSON.stringify({message:{chat:{id,type:'private'},from:{id},text:'/start'}})});
+      return {status:r.status,...await r.json()};
+    };
+    assert.equal((await webhook(100,'incorrect')).status,403);
+    const creds=async n=>{const r=await webhook(100+n);assert.equal(r.status,200);return {phone:r.text.match(/\+888 \d{2}-\d{3}/)[0],code:r.text.match(/Код регистрации: (\d{6})/)[1],firstName:'Smoke'+n,username:'smoke'+n,password:randomBytes(16).toString('hex'),cloudPassword:randomBytes(16).toString('hex')}};
+    const a=await creds(1), b={...await creds(2),password:'CWtest88',cloudPassword:'Cloud889'};
+    assert.notEqual(a.phone,b.phone);
     const short=await api('POST','/api/auth/register',{...a,password:'123'},null,400);assert.match(short.error,/Основной пароль/);
     const same=await api('POST','/api/auth/register',{...a,cloudPassword:a.password},null,400);assert.match(same.error,/отличаться/);
+    await api('POST','/api/auth/register',{...a,code:undefined},null,400);
+    await api('POST','/api/auth/register',{...a,code:a.code==='123456'?'654321':'123456'},null,400);
+    await api('POST','/api/auth/register',{...a,phone:'+15551234567'},null,400);
+    await api('POST','/api/auth/register',{...a,phone:'+888 88-888'},null,409);
+    await api('POST','/api/auth/register',{...a,username:'void'},null,409);
+    await api('POST','/api/auth/register',{...a,username:'abcd'},null,409);
     const alice=await api('POST','/api/auth/register',a);
     const bob=await api('POST','/api/auth/register',b);
-    await api('POST','/api/auth/register',{...a,username:'different',phone:'+88812341'},null,409);
-    await api('POST','/api/auth/register',{...a,phone:'+15551234567'},null,400);
-    await api('POST','/api/auth/register',{...a,username:'short',phone:'+888 88-888'},null,409);
-    await api('POST','/api/auth/register',{...a,username:'void',phone:'+888 47-981'},null,409);
-    await api('POST','/api/auth/register',{...a,username:'abcd',phone:'+888 47-981'},null,409);
+    await api('POST','/api/auth/register',{...a,username:'different'},null,409);
+    assert.match((await webhook(101)).text,/уже связан/);
+    assert.equal(alice.user.telegramId,undefined);
     await api('PATCH','/api/profile',{username:'orbit'},alice.token,409);
     await api('PATCH','/api/profile',{username:'test'},alice.token,409);
     await api('PATCH','/api/profile/security',{currentPassword:a.password,newPhone:'+888 88-888'},alice.token,409);
