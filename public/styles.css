@@ -995,3 +995,21 @@ body.light .set-row:nth-child(3n) .set-ico{color:#7854b5}body.light .set-row:nth
 html[data-cw-device="mobile"] .app{max-width:440px}
 @media(min-width:900px){html[data-cw-device="mobile"] .shell{padding-left:0}html[data-cw-device="mobile"] .nav-pill{left:12px;right:12px;top:auto;bottom:12px;width:auto;height:64px;flex-direction:row;padding:4px;justify-content:space-around;border-radius:20px}html[data-cw-device="mobile"] .nav-i{flex:1;width:auto;height:54px}html[data-cw-device="mobile"] .rail-logo,html[data-cw-device="mobile"] .desktop-empty{display:none!important}html[data-cw-device="mobile"] #view-chats{width:100%;max-width:none;padding-bottom:90px}html[data-cw-device="mobile"] #chat-room,html[data-cw-device="mobile"] .app:has(#view-chats:not(.hidden)) #chat-room,html[data-cw-device="mobile"] #global-search-screen,html[data-cw-device="mobile"] #peer-profile-screen{left:0}}
 @media(prefers-reduced-motion:reduce){.welcome-slide{animation:none!important;display:none}.welcome-slide:first-child{display:grid;opacity:1}}
+
+/* Optional iOS-inspired glass appearance; no external assets required. */
+body.glass-mode{--bg:#101b2c;--card:#203149;--card2:#2b405b;--cyan:#83d9ff;--cyan-bg:#294d69;--text:#f4f8ff;--muted:#a9bdd3;--div:#ffffff20;--line:#ffffff22;--rail:#14243b;--in:#263951;--out:#235878}
+body.glass-mode .app{background:radial-gradient(ellipse at 10% 0%,#395c8b80,transparent 58%),radial-gradient(ellipse at 100% 80%,#366e7970,transparent 65%),#101b2c}
+body.glass-mode :is(.nav-pill,.topbar,.comp,.m-sheet,.set-row,.search-pill,.card-blk,.p-act,.auth-panel){background:linear-gradient(145deg,#ffffff19,#ffffff08),#182c46a8;border:1px solid #ffffff26;backdrop-filter:blur(20px) saturate(145%);-webkit-backdrop-filter:blur(20px) saturate(145%);box-shadow:inset 0 1px 0 #ffffff25,0 6px 20px #0002}
+body.glass-mode :is(.nav-pill,.comp,.m-sheet,.search-pill,.card-blk){border-radius:24px}
+body.glass-mode .msg.in{background:#324a63cc}body.glass-mode .msg.out{background:#28729acc}
+body.glass-mode .btn1{background:linear-gradient(145deg,#b9edff,#63b5ef);color:#082338;box-shadow:inset 0 1px 1px #fff9}
+body.glass-mode .btn2{background:#ffffff16;border:1px solid #ffffff26;color:#f4f8ff}
+/* Snow belongs only to the owner's profile card and its customization preview. */
+body.snow-on #snow-overlay{display:none!important}
+#own-profile-cover,.banner-sample{position:relative;isolation:isolate;overflow:hidden}
+body.snow-on :is(#own-profile-cover,.banner-sample)::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:5;background-image:radial-gradient(circle,#fffA 1px,transparent 2px),radial-gradient(circle,#fff9 1.5px,transparent 2.5px),radial-gradient(circle,#fffC 2px,transparent 3px);background-size:69px 97px,123px 158px,191px 217px;animation:snow-fall 13s linear infinite}
+@media(prefers-reduced-motion:reduce){body.snow-on :is(#own-profile-cover,.banner-sample)::after{animation:none}}
+/* Native-like interactions: controls and decorative art only, not messages or fields. */
+.app :is(button,.nav-pill,.topbar,.profile-cover,.banner-sample,.welcome-device,.auth-brand,.set-row,.p-subtabs,.folders,.stories-strip){user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.app :is(.profile-cover,.banner-sample,.welcome-device,.auth-brand,.nav-pill) img{-webkit-user-drag:none;-webkit-touch-callout:none}
+.app :is(input,textarea,[contenteditable="true"],.msg){user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}
