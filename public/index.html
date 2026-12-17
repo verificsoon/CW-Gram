@@ -46,8 +46,8 @@
       <div id="form-login">
         <div class="fg">
           <label class="auth-field"><span>Номер CW-Gram</span><input id="l-phone" class="tf" type="tel" placeholder="+888 12-345" autocomplete="tel" /></label>
-          <label class="auth-field"><span>Пароль</span><input id="l-pass" class="tf" type="password" placeholder="Введите пароль" autocomplete="current-password" /></label>
-          <label class="auth-field"><span>Облачный пароль</span><input id="l-cloud" class="tf" type="password" placeholder="Введите облачный пароль" autocomplete="off" /></label>
+          <label class="auth-field"><span>Код из Telegram</span><input id="l-code" class="tf" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр" /></label><a class="btn2" href="https://t.me/cw_gram_bot" target="_blank" rel="noopener noreferrer">Получить код у бота</a><details id="legacy-login"><summary>Вход старого аккаунта по паролям</summary><label class="auth-field"><span>Пароль</span><input id="l-pass" class="tf" type="password" placeholder="Введите пароль" autocomplete="current-password" /></label>
+          <label class="auth-field"><span>Облачный пароль</span><input id="l-cloud" class="tf" type="password" placeholder="Введите облачный пароль" autocomplete="off" /></label></details>
         </div>
         <button class="btn1" id="btn-login" onclick="handleLogin()">Войти <svg class="cw-ico" aria-hidden="true"><use href="#cw-i-arrow"></use></svg></button>
       </div>
@@ -361,6 +361,6 @@
     <div class="photo-stage"><img id="photo-current" alt="Фото" onclick="zoomPhoto()"></div>
     <div class="photo-steps"><button aria-label="Предыдущее фото" onclick="stepPhoto(-1)"><svg class="cw-ico" aria-hidden="true"><use href="#cw-i-back"></use></svg></button><button aria-label="Следующее фото" onclick="stepPhoto(1)"><svg class="cw-ico" aria-hidden="true"><use href="#cw-i-arrow"></use></svg></button></div>
   </dialog>
-  <script src="/app.js?v=accounts-16"></script>
+  <script src="/app.js?v=welcome-17"></script>
 </body>
 </html>
