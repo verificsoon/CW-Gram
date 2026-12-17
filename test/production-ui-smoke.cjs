@@ -26,6 +26,7 @@ async function stop() {
   }
 }
 async function api(method, path, body, token, status=200) {
+  if(path==='/api/auth/register'&&!body.challengeId){const c=await api('GET','/api/auth/challenge');const parts=c.question.match(/\d+/g).map(Number);body={...body,challengeId:c.id,challengeAnswer:parts[0]+parts[1]};}
   const response = await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
   assert.equal(response.status,status,method+' '+path);
   return response.json();
@@ -115,16 +116,16 @@ async function api(method, path, body, token, status=200) {
     const botChat=(await api('POST','/api/bots/'+bot.id+'/open',{},bob.token)).chat;
     await api('POST','/api/chats/'+botChat.id+'/messages',{text:'ping'},bob.token);
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===botChat.id).messages.at(-1).text,'pong');
-    const grm=(await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'grm',amount:3.5},owner.token)).target;
-    assert.equal(grm.grm,3.5);
-    assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.grm,null);
+    const grm=(await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'kcoin',amount:3.5},owner.token)).target;
+    assert.equal(grm.kcoin,3.5);
+    assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.kcoin,null);
     const channel=(await api('POST','/api/chats/create',{type:'channel',title:'Smoke channel',isPublic:true},alice.token)).chat;
     await api('POST','/api/chats/'+channel.id+'/join',{},bob.token);
     await api('PATCH','/api/chats/'+channel.id+'/channel',{paidReactions:true,banner:'#364e5e',chatBackground:'#243548'},alice.token);
     await api('PATCH','/api/chats/'+channel.id+'/channel',{paidReactions:false},bob.token,403);
-    await api('PATCH','/api/profile/style',{banner:'#685743',winterHat:true,showGrm:true,profileChannelId:channel.id},alice.token);
+    await api('PATCH','/api/profile/style',{banner:'#685743',winterHat:true,showCoin:true,profileChannelId:channel.id},alice.token);
     const peer=await api('GET','/api/users/'+alice.user.id,null,bob.token);
-    assert.equal(peer.user.grm,3.5);assert.equal(peer.user.winterHat,true);assert.equal(peer.channel.id,channel.id);
+    assert.equal(peer.user.kcoin,3.5);assert.equal(peer.user.winterHat,true);assert.equal(peer.channel.id,channel.id);
     assert.equal(peer.user.banner,'#685743');
     await api('PATCH','/api/profile/style',{banner:'javascript:alert(1)'},alice.token,400);
     const post=(await api('POST','/api/chats/'+channel.id+'/messages',{text:'Channel post'},alice.token)).message;
@@ -158,6 +159,28 @@ async function api(method, path, body, token, status=200) {
     const appearance=await api('PATCH','/api/profile/settings',{wallpaper:'aurora'},alice.token);
     assert.equal(appearance.settings.wallpaper,'aurora');
     assert.equal((await api('PATCH','/api/profile/settings',{wallpaper:'invalid'},alice.token)).settings.wallpaper,'aurora');
+    assert.equal(alice.user.founder,1);assert.equal(bob.user.founder,2);
+    const help=(await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.botId==='cw-support');
+    await api('POST','/api/chats/'+help.id+'/messages',{text:'Help please'},bob.token);
+    assert.ok((await api('GET','/api/chats',null,owner.token)).chats.find(c=>c.id===help.id).messages.some(m=>m.text==='Help please'));
+    await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'scam'},owner.token);
+    assert.equal((await api('GET','/api/users/'+bob.user.id,null,alice.token)).user.scam,true);
+    await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'freeze'},owner.token);
+    await api('POST','/api/chats/'+chat.id+'/messages',{text:'blocked'},bob.token,403);
+    await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'freeze'},owner.token);
+    const tempChannel=(await api('POST','/api/chats/create',{type:'channel',title:'Delete test'},alice.token)).chat;
+    await api('DELETE','/api/chats/'+tempChannel.id,{confirm:true},alice.token);
+    assert.ok(!(await api('GET','/api/chats',null,alice.token)).chats.some(c=>c.id===tempChannel.id));
+    await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'gift',giftKind:'nft',giftKey:'cowin',giftNum:1},owner.token);
+    await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'gift',giftKind:'nft',giftKey:'cowin',giftNum:1},owner.token,409);
+    const cowin=(await api('GET','/api/users/'+alice.user.id,null,alice.token)).user.gifts.find(g=>g.slug==='cowin');
+    await api('POST','/api/gifts/'+cowin.uid+'/sale',{price:2,currency:'kcoin'},alice.token);
+    await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'kcoin',amount:3},owner.token);
+    await api('POST','/api/gifts/'+cowin.uid+'/buy-market',{expectedPrice:2,expectedCurrency:'kcoin'},bob.token);
+    assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.kcoin,1);
+    assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.kcoin,5.5);
+    const media=await api('POST','/api/upload',{dataUrl:'data:image/png;base64,iVBORw0KGgo=',fileName:'test.png'},alice.token);
+    assert.equal((await fetch(base+media.url)).status,200);
     let persisted=false;
     for(let i=0;i<80;i++){
       const {rows}=await pool.query('SELECT payload FROM cwgram_state WHERE id=1');
@@ -174,6 +197,7 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.marketPurchases[0].value,'void');
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.settings.snow,true);
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.settings.wallpaper,'aurora');
+    assert.equal((await fetch(base+media.url)).status,200);
     if (process.env.CW_BROWSER_TEST === '1') await require('./rating-browser.cjs').checkRatingBrowser(base,bob.token,alice.user.id,owner.token);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
   } finally { if(socket) socket.terminate(); await stop(); await pool.end(); }
