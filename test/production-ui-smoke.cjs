@@ -10,7 +10,7 @@ const port = '3001';
 const base = 'http://127.0.0.1:' + port;
 const env = { ...process.env, PORT: port, TELEGRAM_WEBHOOK_SECRET: randomBytes(32).toString('hex'), TELEGRAM_BOT_USERNAME: 'cw_test_bot', OWNER_PASS: randomBytes(24).toString('hex'), OWNER_CLOUD_PASS: randomBytes(24).toString('hex') };
 const pool = new Pool({ connectionString: dbUrl });
-let child, socket;
+let child, socket, aliceSocket;
 async function start() {
   child = spawn(process.execPath, ['server.js'], { env, stdio: 'inherit' });
   for (let i=0; i<80; i++) {
@@ -25,6 +25,7 @@ async function stop() {
     await new Promise(resolve => { child.once('exit',resolve); child.kill('SIGTERM'); });
   }
 }
+function waitPresence(ws,userId,online){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{ws.off('message',handler);reject(new Error('WebSocket presence timeout'));},5000);const handler=raw=>{const event=JSON.parse(raw);if(event.event==='presence'&&event.payload?.userId===userId&&event.payload.online===online){clearTimeout(timer);ws.off('message',handler);resolve(event.payload);}};ws.on('message',handler);});}
 async function api(method, path, body, token, status=200) {
   const response = await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
   assert.equal(response.status,status,method+' '+path);
@@ -100,8 +101,29 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
     const {chat}=await api('POST','/api/chats/dm',{peerId:bob.user.id},login.token);
     assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).peer.rating.points,1515);
+    await api('POST','/api/contacts',{query:bob.user.id},alice.token);
+    const nobodyStory=await api('POST','/api/stories',{type:'text',text:'private story',privacy:'nobody'},alice.token);
+    assert.ok(!(await api('GET','/api/stories',null,bob.token)).stories.some(s=>s.id===nobodyStory.story.id));
+    await api('POST','/api/stories/'+nobodyStory.story.id+'/view',{},bob.token,404);
+    const contactsStory=await api('POST','/api/stories',{type:'text',text:'contacts story',privacy:'contacts',savedToProfile:true},alice.token);
+    assert.ok((await api('GET','/api/stories',null,bob.token)).stories.some(s=>s.id===contactsStory.story.id));
+    await api('POST','/api/users/'+bob.user.id+'/block',{},alice.token);
+    assert.ok(!(await api('GET','/api/stories',null,bob.token)).stories.some(s=>s.id===contactsStory.story.id));
+    await api('POST','/api/stories/'+contactsStory.story.id+'/view',{},bob.token,404);
+    await api('POST','/api/users/'+bob.user.id+'/block',{},alice.token);
     socket=new WebSocket('ws://127.0.0.1:'+port+'?token='+bob.token);
     await new Promise((resolve,reject)=>{socket.once('open',resolve);socket.once('error',reject);});
+    await api('PATCH','/api/profile/privacy',{lastSeen:'contacts'},alice.token);
+    const contactsPresence=waitPresence(socket,alice.user.id,true);
+    aliceSocket=new WebSocket('ws://127.0.0.1:'+port+'?token='+alice.token);
+    await new Promise((resolve,reject)=>{aliceSocket.once('open',resolve);aliceSocket.once('error',reject);});
+    assert.equal((await contactsPresence).online,true);
+    const hiddenPresence=waitPresence(socket,alice.user.id,false);
+    await api('PATCH','/api/profile/privacy',{lastSeen:'nobody'},alice.token);
+    assert.equal((await hiddenPresence).lastSeen,null);
+    const visiblePresence=waitPresence(socket,alice.user.id,true);
+    await api('PATCH','/api/profile/privacy',{lastSeen:'everybody'},alice.token);
+    assert.equal((await visiblePresence).online,true);
     const updatedRating = new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(new Error('WebSocket rating timeout')),5000);
       socket.on('message', raw => {const e=JSON.parse(raw); if(e.event==='rating:update'){clearTimeout(timer);resolve(e.payload);}});
@@ -117,7 +139,7 @@ async function api(method, path, body, token, status=200) {
     const text='isolated integration smoke test';
     await api('POST','/api/chats/'+chat.id+'/messages',{text},login.token);
     assert.equal((await received).message.text,text);
-    assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
+    assert.ok((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages.some(m=>m.text===text));
     // New feature integration: one-time support bonus, bot ownership, GRM privacy, channel and gifts.
     const systemChat=(await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.botId==='cowin-verif');
     assert.ok(systemChat,'Onboarding bot exists immediately');
@@ -138,6 +160,10 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/users/'+alice.user.id,null,bob.token)).user.kcoin,null);
     const channel=(await api('POST','/api/chats/create',{type:'channel',title:'Smoke channel',isPublic:true},alice.token)).chat;
     await api('POST','/api/chats/'+channel.id+'/join',{},bob.token);
+    const bobChannel=(await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===channel.id);
+    assert.deepEqual(bobChannel.members,[]);assert.equal(bobChannel.membersCount,2);assert.ok(bobChannel.inviteCode);
+    const aliceChannel=(await api('GET','/api/chats',null,alice.token)).chats.find(c=>c.id===channel.id);
+    assert.equal(aliceChannel.members.length,2);
     await api('PATCH','/api/chats/'+channel.id+'/channel',{paidReactions:true,banner:'#364e5e',chatBackground:'#243548'},alice.token);
     await api('PATCH','/api/chats/'+channel.id+'/channel',{paidReactions:false},bob.token,403);
     await api('PATCH','/api/profile/style',{banner:'#685743',winterHat:true,showCoin:true,profileChannelId:channel.id},alice.token);
@@ -146,16 +172,36 @@ async function api(method, path, body, token, status=200) {
     assert.equal(peer.user.banner,'#685743');
     await api('PATCH','/api/profile/style',{banner:'javascript:alert(1)'},alice.token,400);
     const post=(await api('POST','/api/chats/'+channel.id+'/messages',{text:'Channel post'},alice.token)).message;
+    await api('POST','/api/chats/'+channel.id+'/pin',{msgId:post.id},bob.token,403);
+    await api('POST','/api/chats/'+channel.id+'/pin',{msgId:post.id},alice.token);
+    await api('POST','/api/chats/'+channel.id+'/pin',{msgId:null},bob.token,403);
     await api('POST','/api/chats/'+channel.id+'/messages/'+post.id+'/stars',{amount:10},bob.token);
     assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.stars,4990);
+    const group=(await api('POST','/api/chats/create',{type:'group',title:'Smoke group',isPublic:true},alice.token)).chat;
+    await api('DELETE','/api/chats/'+group.id,{confirm:false},alice.token,400);
+    await api('DELETE','/api/chats/'+group.id,{confirm:true},alice.token);
+    assert.ok(!(await api('GET','/api/chats',null,alice.token)).chats.some(c=>c.id===group.id));
     await api('POST','/api/chats/'+channel.id+'/giveaway',{prize:'Example free prize'},alice.token);
     const draw=(await api('POST','/api/chats/'+channel.id+'/giveaway/draw',{},alice.token)).chat;
     assert.equal(draw.giveaway.winnerId,bob.user.id);
     await api('POST','/api/chats/'+channel.id+'/giveaway/draw',{},alice.token,409);
+    await api('DELETE','/api/chats/'+chat.id,{},alice.token);
+    await api('DELETE','/api/chats/'+chat.id,{},bob.token);
+    assert.ok(!(await api('GET','/api/chats',null,alice.token)).chats.some(c=>c.id===chat.id));
     const gift=(await api('GET','/api/users/'+alice.user.id,null,alice.token)).user.gifts[0];
     const sent=(await api('POST','/api/gifts/'+gift.uid+'/send',{chatId:chat.id,note:'Enjoy your gift!'},alice.token)).message;
     assert.equal(sent.text,'Enjoy your gift!');
     assert.equal(sent.giftSnapshot.ownerId,bob.user.id);
+    assert.ok((await api('GET','/api/chats',null,alice.token)).chats.some(c=>c.id===chat.id));
+    assert.ok((await api('GET','/api/chats',null,bob.token)).chats.some(c=>c.id===chat.id));
+    assert.ok((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages.some(m=>m.id===sent.id&&m.type==='gift'));
+    const forwardText=(await api('POST','/api/chats/'+chat.id+'/messages',{text:'forward after gift'},alice.token)).message;
+    const destChat=(await api('POST','/api/chats/dm',{peerId:owner.user.id},alice.token)).chat;
+    const forwarded=await api('POST','/api/chats/'+destChat.id+'/forward',{sourceChatId:chat.id,messageIds:[sent.id,forwardText.id]},alice.token);
+    assert.equal(forwarded.count,2);assert.ok(forwarded.messages.some(m=>m.type==='gift'));assert.ok(forwarded.messages.some(m=>m.text==='forward after gift'));
+    const ratingBeforeGiftConvert=(await api('GET','/api/auth/me',null,bob.token)).user.rating.points;
+    await api('POST','/api/gifts/'+sent.giftSnapshot.uid+'/convert',{},bob.token);
+    assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.rating.points,ratingBeforeGiftConvert);
     const cat=await api('GET','/api/catalog',null,bob.token);
     assert.equal(cat.nft.length,126);assert.equal(cat.regular.length,26);assert.ok(cat.nft.some(g=>g.slug==='durovscap'));assert.ok(cat.nft.some(g=>g.slug==='newhoarsehorse'));assert.ok(!cat.nft.some(g=>g.slug==='astrofox'));
     await api('POST','/api/admin/grant',{targetUserId:alice.user.id,action:'gift',giftKind:'nft',giftKey:'lolpop',giftNum:12},owner.token);
@@ -184,7 +230,12 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/users/'+bob.user.id,null,alice.token)).user.scam,true);
     await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'freeze'},owner.token);
     await api('POST','/api/chats/'+chat.id+'/messages',{text:'blocked'},bob.token,403);
+    const frozenSupport=(await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.botId==='cw-support');
+    await api('POST','/api/chats/'+frozenSupport.id+'/messages',{text:'Support message while frozen'},bob.token);
     await api('POST','/api/admin/grant',{targetUserId:bob.user.id,action:'freeze'},owner.token);
+    await api('DELETE','/api/chats/'+frozenSupport.id,{},bob.token);
+    await api('POST','/api/admin/broadcast',{text:'Stage 1 broadcast restore'},owner.token);
+    assert.ok((await api('GET','/api/chats',null,bob.token)).chats.some(c=>c.id===frozenSupport.id));
     const tempChannel=(await api('POST','/api/chats/create',{type:'channel',title:'Delete test'},alice.token)).chat;
     await api('DELETE','/api/chats/'+tempChannel.id,{confirm:true},alice.token);
     assert.ok(!(await api('GET','/api/chats',null,alice.token)).chats.some(c=>c.id===tempChannel.id));
@@ -198,6 +249,25 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.kcoin,5.5);
     const media=await api('POST','/api/upload',{dataUrl:'data:image/png;base64,iVBORw0KGgo=',fileName:'test.png'},alice.token);
     assert.equal((await fetch(base+media.url)).status,200);
+    await api('PATCH','/api/profile/security',{currentPassword:a.password,newPassword:'short'},alice.token,400);
+    await api('PATCH','/api/profile/security',{currentPassword:a.password,newPassword:'NewPass88',newCloudPassword:'NewPass88'},alice.token,400);
+    const wrongPassword=await api('PATCH','/api/profile/security',{currentPassword:'incorrect',newPassword:'NewPass88'},alice.token,401);
+    assert.match(wrongPassword.error,/Текущий пароль неверен/);
+    await api('PATCH','/api/profile/security',{currentPassword:a.password,newPassword:'NewPass88',newCloudPassword:'NewCloud88'},alice.token);
+    await api('GET','/api/auth/me',null,login.token,401);
+    const newAliceLogin=await api('POST','/api/auth/login',{phone:a.phone,password:'NewPass88',cloudPassword:'NewCloud88'});
+    assert.equal(newAliceLogin.user.id,alice.user.id);
+    const editMessage=(await api('POST','/api/chats/'+chat.id+'/messages',{text:'original'},alice.token)).message;
+    await api('PATCH','/api/chats/'+chat.id+'/messages/'+editMessage.id,{text:'x'.repeat(12001)},alice.token,400);
+    const multiline='first line\\nsecond line';
+    const edited=await api('PATCH','/api/chats/'+chat.id+'/messages/'+editMessage.id,{text:multiline},alice.token);
+    assert.equal(edited.message.text,multiline);
+    for(let i=0;i<29;i++)await api('PATCH','/api/chats/'+chat.id+'/messages/'+editMessage.id,{text:'edit '+i},alice.token);
+    await api('PATCH','/api/chats/'+chat.id+'/messages/'+editMessage.id,{text:'rate limit'},alice.token,429);
+    for(let i=0;i<29;i++)await api('POST','/api/upload',{dataUrl:'data:image/png;base64,iVBORw0KGgo=',fileName:'rate-'+i+'.png'},alice.token);
+    await api('POST','/api/upload',{dataUrl:'data:image/png;base64,iVBORw0KGgo=',fileName:'rate-limit.png'},alice.token,429);
+    const savedAfterExpiry=await api('POST','/api/stories',{type:'text',text:'Saved profile story after expiry',privacy:'everybody',savedToProfile:true},alice.token);
+    await pool.query("UPDATE cwgram_state SET payload=jsonb_set(payload,'{stories,0,expiresAt}',to_jsonb($1::bigint),false) WHERE id=1",[Date.now()-1000]);
     let persisted=false;
     for(let i=0;i<80;i++){
       const {rows}=await pool.query('SELECT payload FROM cwgram_state WHERE id=1');
@@ -205,8 +275,11 @@ async function api(method, path, body, token, status=200) {
       await delay(100);
     }
     assert.ok(persisted,'Message written to PostgreSQL');
-    socket.close(); await stop(); await start();
-    assert.equal((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages[0].text,text);
+    socket.close(); if(aliceSocket)aliceSocket.close(); await stop(); await start();
+    assert.ok(!(await api('GET','/api/stories',null,bob.token)).stories.some(s=>s.id===savedAfterExpiry.story.id));
+    assert.ok((await api('GET','/api/users/'+alice.user.id,null,bob.token)).savedStories.some(s=>s.id===savedAfterExpiry.story.id));
+    await api('POST','/api/stories/'+savedAfterExpiry.story.id+'/view',{},bob.token,404);
+    assert.ok((await api('GET','/api/chats',null,bob.token)).chats.find(c=>c.id===chat.id).messages.some(m=>m.text==='forward after gift'));
     assert.equal((await api('GET','/api/auth/me',null,alice.token)).user.rating.points,1515);
     assert.equal((await api('GET','/api/auth/me',null,bob.token)).user.supporter,true);
     assert.equal((await inventory()).items.find(p=>p.id==='username:void').status,'sold');
@@ -217,6 +290,6 @@ async function api(method, path, body, token, status=200) {
     assert.equal((await fetch(base+media.url)).status,200);
     if (process.env.CW_BROWSER_TEST === '1') await require('./rating-browser.cjs').checkRatingBrowser(base,bob.token,alice.user.id,owner.token);
     console.log('PASS: health, assets, registration, login, sessions, auth/admin checks, DM, WebSocket, PostgreSQL persistence and restart');
-  } finally { if(socket) socket.terminate(); await stop(); await pool.end(); }
+  } finally { if(socket) socket.terminate(); if(aliceSocket)aliceSocket.terminate(); await stop(); await pool.end(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});
 
