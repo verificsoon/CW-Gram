@@ -4,7 +4,8 @@
   "description": "CW-Gram Messenger",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.cjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.2",

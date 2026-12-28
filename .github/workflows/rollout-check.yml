@@ -1,7 +1,7 @@
 name: COWIN rollout verification
 on:
   push:
-    branches: [cowin/deploy-ui-preview, main]
+    branches: [cowin/deploy-ui-preview, cowin/stage-1-bugs-security-2026-12-28, main]
   pull_request:
     branches: [main]
 permissions:
@@ -21,7 +21,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --check server.js && node --check public/app.js
-      - run: node --test test/rating.test.cjs test/phone.test.cjs
+      - run: npm test
       - name: Start isolated PostgreSQL
         run: |
           sudo systemctl start postgresql.service
